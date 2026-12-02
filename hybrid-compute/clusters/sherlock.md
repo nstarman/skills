@@ -306,7 +306,7 @@ A GPU job in `run_modes.sh` terms:
   list on the first lines of every GPU job log, so a silent CPU fallback shows up at once.
 - **Pilot on `dev` with `-G 1`** through `srun` (a small A30 MIG slice, not a full card), then size
   the real job on `gpu`. Time per step on a MIG slice is not the time on a full GPU. The slice
-  (`MIG 1g.6gb`, 6 GB) ran float64 Pallas/Triton kernels correctly, so it's enough for a correctness
+  (`MIG 1g.6gb`, 6 GB) ran float64 GPU code correctly, so it's enough for a correctness
   check.
 - **`owners` is preemptible.** Use it only if the user accepts that, with checkpoints on `$SCRATCH`
   and `--requeue`. `--qos=high_p` works only in owner partitions.
