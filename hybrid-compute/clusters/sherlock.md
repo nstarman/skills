@@ -57,8 +57,7 @@ Breaking the first three can end the account.
   job. Never run anything server-like or unattended there: no `nohup`, `screen` or `tmux` that
   outlives the session, no watchdog, no scheduled agent session, nothing that restarts itself or
   syncs continuously. Such processes are killed without notice and that is not a fault to report. So:
-  no `uv sync`, `pip install` or compiling on a login node; do it in a `dev` job (`sh_dev` is the
-  user's interactive shell). Claude runs on the local machine and drives Sherlock over `ssh`; don't
+  no `uv sync`, `pip install` or compiling on a login node; do it in a `dev` `srun`. Claude runs on the local machine and drives Sherlock over `ssh`; don't
   run coding agents there, and don't use Claude Code's background sessions on a login node.
 - **Know where you are** before the first command: `hostname` and `$SLURM_JOB_ID`. Login hostnames
   contain `-ln` and have no job ID. Inside an allocation, its CPUs, memory and GPUs are yours to use
@@ -152,7 +151,7 @@ project directory you are authorized to use, and don't repeat recursive scans of
 | `$GROUP_HOME` | 1 TB, **shared with the group** | yes | no | group code, shared and large environments. **Check `sh_quota`: it may be nearly full** |
 | `$SCRATCH` | 100 TB, 20 M inodes | no | **90 days** | job input and output, checkpoints, disposable caches |
 | `$GROUP_SCRATCH` | 100 TB, 20 M inodes | no | **90 days** | the same, shared with the group |
-| `$L_SCRATCH` | ~150 GB node-local SSD | no | at job end | temporary and job-local files, `$L_SCRATCH_JOB` per job |
+| `$L_SCRATCH` | node-local SSD, size varies by node (3.5 TB on one `dev` node) | no | at job end | temporary and job-local files, `$L_SCRATCH_JOB` per job |
 | `$OAK` | purchased | no | no | long-term data, if the group bought it; **opt-in, not backed up** |
 
 - **Prefer `$L_SCRATCH_JOB`** for temporary files and job-local working data when they fit (check
@@ -180,7 +179,7 @@ project directory you are authorized to use, and don't repeat recursive scans of
   `$GROUP_HOME`, a small one in `$HOME` if `sh_quota` shows room. If neither has room, stop and tell
   the user; they choose, and if they ask for `$SCRATCH`, say once that files there are purged one by
   one after 90 days without modification and the environment may need rebuilding. Keep `uv.lock` in
-  git: that is the record that lets you rebuild. Build it in a `dev` job, never on a login node:
+  git: that is the record that lets you rebuild. Build it with a blocking `srun -p dev` (see Partitions), never on a login node:
 
   ```bash
   ml purge; ml uv python/<version>         # versions from `ml spider uv python`, not guessed
@@ -196,10 +195,12 @@ project directory you are authorized to use, and don't repeat recursive scans of
   own in `$GROUP_HOME`, then a container. No `sudo`, no system-wide installs, no unreviewed remote
   install scripts (so no `curl | sh` for uv; the module is the route). Modify a shared group
   environment only with the group's authorization.
-- **Compute nodes may have limited outbound network.** Fetch sources and wheels before the job, in a
-  `dev` job or via `git`/`rsync`, and have production jobs download nothing. Whether login or compute
-  nodes can reach github.com or PyPI is **unconfirmed**; test from a `dev` job and note it here.
-  `git pull` and `git push` are fine on the login node.
+- **Compute nodes may have limited outbound network.** Prefer to fetch sources and wheels before the
+  job and have production jobs download nothing. Whether login or compute
+  nodes can reach github.com or PyPI was not in the docs. **Checked from a `dev` compute node:**
+  `https://github.com` and `https://pypi.org/simple/` both answered 200, and github.com port 22 was
+  open (an actual deploy-key `git pull` from a job is still untested). `git pull` and `git push` are
+  fine on the login node.
 - Keep `~/.bashrc` light: no remote sources, no `PATH` entries on slow filesystems, no conda
   auto-activation (`conda config --set auto_activate_base false`). A slow startup makes Slurm fail to
   read your environment and hold the job as `(user env retrieval failed requeued held)`;
@@ -214,7 +215,7 @@ has no `--account`.
 
 | Partition | Max wall | Use |
 |---|---|---|
-| `dev` | 2 h | short tests and environment builds, **including a small MIG GPU** — the short-test partition `SKILL.md` refers to. Per-user cap about 4 cores + 2 GPUs (the docs also quote 2 cores + 8 GB; read `sh_part`) |
+| `dev` | 2 h | **interactive only** (`srun`, `salloc`, `sh_dev`, OnDemand): **`sbatch` is rejected**. Short tests and environment builds, **including a small A30 MIG GPU** — the short-test partition `SKILL.md` refers to, used through a blocking `srun`. Per-user cap about 4 cores + 2 GPUs (the docs also quote 2 cores + 8 GB; read `sh_part`) |
 | `normal` | 2 days (7 with `--qos=long`) | CPU work; default partition |
 | `gpu` | 2 days | **GPU work.** 4 or 8 GPUs per node, **16 GPUs per user** |
 | `bigmem` | 1 day | jobs over 256 GB |
@@ -232,8 +233,9 @@ has no `--account`.
 - **Don't submit duplicates** because a job is pending, and don't resubmit a failed job before you
   know why. A pending reason (`Priority`, `Resources`, a QOS limit) is not a fault to fix.
 - **Add checkpointing** to jobs near the partition's time limit.
-- **Interactive shells** (`sh_dev -c 4 -m 8GB -g 1 -p gpu`) are for the user. Claude submits batch
-  jobs.
+- **Pilots and environment builds** run as a blocking `srun`, since `dev` refuses `sbatch`:
+  `srun -J <name> -p dev -G 1 -c 2 --mem=8GB -t 00:10:00 bash script.sh > log 2>&1`. Real runs are
+  `sbatch` jobs on `normal` or `gpu`. Interactive shells (`sh_dev -c 4 -m 8GB -g 1`) are for the user.
 
 ### GPUs
 
@@ -250,16 +252,19 @@ A GPU job in `run_modes.sh` terms:
 - Related options: `--gpus-per-node`, `--gpus-per-task`, `--cpus-per-gpu`, `--mem-per-gpu`. A `gpu`
   job with no GPU request is rejected.
 - **Pick the card with a constraint** only if the code needs one: `-C GPU_SKU:<name>`,
-  `-C GPU_MEM:<size>`, `-C GPU_GEN:<gen>`. The live list is `sh_node_feat | grep GPU_`; **run it and
-  record the SKUs here** (the docs' example shows only old P40 and P100 cards). An impossible
-  constraint is rejected at submit.
+  `-C GPU_MEM:<size>`, `-C GPU_GEN:<gen>`. The live list is `sh_node_feat | grep GPU_`. An impossible
+  constraint is rejected at submit. On 2 December 2026 the SKUs were `A100_PCIE`, `A100_SXM4`,
+  `A30_MIG-1g.6gb` (the `dev` slice), `A40`, `H100_SXM5`, `H200_SXM5`, `L40S`, `P100_PCIE`, `P40`,
+  `RTX_2080Ti`, `RTX_3090`, `TITAN_V`, `TITAN_Xp`, `V100_PCIE`; `GPU_MEM` from 6 to 141 GB; `GPU_GEN`
+  of `PSC TUR VLT AMP LOV HPR`; and compute capability 6.0 to 9.0 as `GPU_CC:<n>`. Re-run it before
+  relying on this list.
 - **Compute mode is exclusive by default.** `--gpu_cmode=shared` lets several processes share a card.
-- **CUDA:** no CUDA module name was on the pages read (**unconfirmed**; `ml spider cuda`, then load
-  the same toolchain you built with). A Python environment whose wheels bundle CUDA (for example
+- **CUDA:** `cuda/*` modules exist (`ml spider cuda` lists the versions; load the toolchain you
+  built with). The driver on the dev node was 550.163.01. A Python environment whose wheels bundle CUDA (for example
   `jax[cuda12]`, PyTorch) needs only the driver. Print `nvidia-smi -L` and the library's device
   list on the first lines of every GPU job log, so a silent CPU fallback shows up at once.
-- **Pilot on `dev` with `-G 1`** (a small MIG slice, not a full card), then size the real job on
-  `gpu`. Time per step on a MIG slice is not the time on a full GPU.
+- **Pilot on `dev` with `-G 1`** through `srun` (a small A30 MIG slice, not a full card), then size
+  the real job on `gpu`. Time per step on a MIG slice is not the time on a full GPU.
 - **`owners` is preemptible.** Use it only if the user accepts that, with checkpoints on `$SCRATCH`
   and `--requeue`. `--qos=high_p` works only in owner partitions.
 - **Check the GPU was used.** `seff` doesn't show GPU load; sample `nvidia-smi` into the job log every
