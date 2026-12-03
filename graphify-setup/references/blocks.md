@@ -127,7 +127,15 @@ fight the hook on every commit.
         # repository's own 3.11 floor can be the wrong choice. Build the committed graph with it.
         language_version: python3.12
         additional_dependencies: ["graphifyy==<version>"]
-        entry: env PYTHONHASHSEED=0 graphify update . --force
+        # Two jobs in one Python call, so there is no `env` to be missing on Windows and no
+        # per-clone setup to forget: register the merge driver, then rebuild. The driver points at
+        # this hook environment's own interpreter, and is rewritten on every commit, so a cache
+        # that was cleaned heals itself at the next one. A failed `git config` stops the commit
+        # (check_call) rather than leaving the driver silently missing. No `: ` inside the string (a YAML plain
+        # scalar), hence `dict(...)` rather than a `{...}` literal. `chr(39)` and `chr(92)` are a single
+        # quote and a backslash: the path is quoted for the shell git runs the driver in, with forward
+        # slashes on Windows, and the entry itself is double-quoted so cannot hold either.
+        entry: python -c "import os, subprocess, sys; subprocess.check_call(['git', 'config', '--local', 'merge.graphify.name', 'graphify graph.json union merge']); subprocess.check_call(['git', 'config', '--local', 'merge.graphify.driver', chr(39) + sys.executable.replace(chr(92), '/') + chr(39) + ' -m graphify merge-driver %O %A %B']); sys.exit(subprocess.call(['graphify', 'update', '.', '--force'], env=dict(os.environ, PYTHONHASHSEED='0')))"
         pass_filenames: false
         always_run: true
         # Only where `default_stages` includes `pre-push`: without this the hook runs a second full
@@ -162,8 +170,11 @@ It also means any `exclude:` here would be ignored, so there is none.
 clone produces and the drift workflow below stops firing on a healthy repository.
 
 `additional_dependencies` pins the release in an isolated environment, and this line is the pin's
-only home: the workflow below reads the version back out of this file. `env` is assumed to be on
-`PATH`, which is not true on Windows.
+only home: the workflow below reads the version back out of this file. `prettier` folds the long
+`entry` onto several lines; that is the same string.
+
+The entry uses Python rather than `env PYTHONHASHSEED=0 …` because `env` is not on `PATH` on
+Windows, and a pre-commit hook has no environment-variable field.
 
 ## drift workflow
 
@@ -361,14 +372,13 @@ grepping, and you can too. Extraction is local tree-sitter parsing — no model 
 leaves your machine — and every edge is marked `EXTRACTED` (explicit in the source) or `INFERRED`
 (resolved by graphify), so you can tell what was read from what was deduced.
 
-The graph is committed, and the commit checks rebuild it. Install the pinned release and register
-the merge driver once per clone, so two branches that both changed the graph merge cleanly:
+The graph is committed, and the commit checks rebuild it; the same hook registers the merge driver
+that lets two branches which both changed the graph merge cleanly. The first hook run in a clone
+(a commit, or the runner's `run graphify-update`) registers it, so there is nothing to set up
+beforehand. To query it, install the pinned release:
 
 ```bash
 uv tool install "graphifyy==<version>"
-PY="$(sed -n '1s/^#!//p' "$(command -v graphify)")"
-git config merge.graphify.name "graphify graph.json union merge"
-git config merge.graphify.driver "\"$PY\" -m graphify merge-driver %O %A %B"
 ```
 
 Then query it:
@@ -383,7 +393,18 @@ Day to day:
 
 - The rebuild runs with your other commit checks. Like a formatter, it rebuilds and stops the
   commit; `git add graphify-out/graph.json` and commit again.
-- Commit without rebuilding: `SKIP=graphify-update git commit ...`.
+- Commit without rebuilding: `SKIP=graphify-update git commit ...`. A clone that only ever commits
+  that way never registers the merge driver; register it by hand:
+
+  ```bash
+  PY="$(sed -n '1s/^#!//p' "$(command -v graphify)")"
+  git config merge.graphify.name "graphify graph.json union merge"
+  git config merge.graphify.driver "\"$PY\" -m graphify merge-driver %O %A %B"
+  ```
+
+- A conflict in `graph.json` from a merge or rebase before this clone's first commit means the merge
+  driver was not registered yet (the hook does it): run the three `git config` lines above, then
+  redo the merge.
 - If a rebuild is ever refused because the graph would shrink — you deleted code — use
   `GRAPHIFY_FORCE=1 git commit ...`. It usually just shrinks and says nothing.
 - If the graph ever conflicts in a merge, rebuild rather than edit it:

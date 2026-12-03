@@ -29,15 +29,16 @@ Some repositories ignore all of `graphify-out/` and rebuild it with a named task
 
 - **A different commit-check tool.** The hook block is for `prek` / `pre-commit` configuration. For
   anything else, keep the four properties: committed rather than per clone, pinned to `<version>`,
-  running even when no file matches, and failing rather than staging for you. Then point the drift
+  running even when no file matches, and failing rather than staging for you. Have it register the
+  merge driver too (the `git config` calls from step 7), as the `prek` block's entry does. Then point the drift
   workflow's `grep` at whatever file now holds the pin — it reads the version out of the
   commit-check config by name.
 - **No shared commit checks at all.** Do **not** use `.git/hooks/pre-commit`: it is untracked, so
   the hook body is unreviewed and unversioned, and — the part that breaks the rest of the runbook —
   **the pin has nowhere to live**, while step 10's workflow greps the commit-check config for
   `graphifyy==`. Commit the hook as `.githooks/pre-commit` instead and enable it per clone with
-  `git config core.hooksPath .githooks`, which goes beside the merge-driver `git config` lines
-  CONTRIBUTING already asks every clone to run. The hook body is then tracked, the pin lives in it,
+  `git config core.hooksPath .githooks`, a per-clone line CONTRIBUTING has to ask for. The hook body
+  can register the merge driver itself, so that is the only one. The hook body is then tracked, the pin lives in it,
   and the workflow greps that file.
 
   Four substitutions follow in the blocks: `SKIP=graphify-update` becomes `git commit --no-verify`
