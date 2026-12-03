@@ -14,7 +14,7 @@ single most important property of the tool for this profile, and the least obvio
 | same OS, fresh clone, nothing generated in it | byte-identical across independent clones, warm cache or cold |
 | a checkout that has installed the package, run the tests or built the docs | identical nodes, edges and community *names*, but ~45% of nodes get a different community *id* |
 | different OS | a few edges differ, nothing else: 3 of 9,674 measured |
-| different Python minor version | measured once: 3.12, 3.13 and 3.15 identical, 3.11 put 10 of 203 nodes in different communities |
+| different Python minor version | measured once: 3.12 and 3.13 identical, 3.11 put 10 of 203 nodes in different communities |
 
 Three faults, worth keeping apart:
 

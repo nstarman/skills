@@ -69,10 +69,11 @@ graph on every commit. Community numbering also depends on hash ordering, so eve
 records what built it.
 
 **The Python version is part of the pin.** graphifyy needs Python >=3.11.5,<3.15, so the hook sets
-`language_version`, and the weekly job passes the same version to `uvx --python`. Do not default to
-the repository's own floor: on one repository with `requires-python = ">=3.11"`, builds on 3.12,
-3.13 and 3.15 were byte-identical and a build on 3.11 put 10 of 203 nodes in different communities.
-Build the graph you commit with the version the hook and the job will use, and check it (step 8).
+`language_version`, and the weekly job passes the same minor version to `uvx --python`. Do not
+assume the repository's own floor is safe: on the one repository measured (`requires-python =
+">=3.11"`, 203 nodes), builds on 3.12 and 3.13 were byte-identical and a build on 3.11 put 10 nodes
+in different communities. One measurement, so treat it as a reason to check, not a rule. Build the
+graph you commit with the version the hook and the job will use, and check it (step 8).
 
 ## What the graph is reproducible across, and what it is not
 
@@ -482,7 +483,8 @@ and set `user.name`/`user.email` if the clone does not inherit them. Check 4 nee
 3. **A merge of two branches that both changed code.** Branch twice from one commit, change
    different files, commit both, merge. There must be no conflict in `graph.json`. To see that the
    driver is what did it, try the same merge in a clone without it registered: that one conflicts.
-   Remove it with `git config --remove-section merge.graphify`: unsetting only `.driver` leaves the
+   Remove it with `git config --remove-section merge.graphify`, **after** the probe commits and just
+   before the merge, because a hook that registers the driver re-registers it on every commit: unsetting only `.driver` leaves the
    `.name` key and git then dies with "custom merge driver graphify lacks command line" instead of
    conflicting. The probe edits go through the repository's hooks, so they must pass its linter
    (an unannotated `def probe(): ...` failed `ANN202`), and `pre-commit install` takes no `-q`.

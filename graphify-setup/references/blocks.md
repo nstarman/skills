@@ -150,9 +150,9 @@ from the one that built the committed copy.
 Check the pin's `Requires-Python` against the repository's floor before wiring: a repository whose
 minimum Python is above graphifyy's ceiling has no valid `language_version`, and that is worth
 knowing in advance rather than at a contributor's first commit. Then confirm the version you chose
-builds the same graph as the others: `uvx --python 3.11 / 3.12 / 3.13 --from graphifyy==<version>
-graphify update . --force` in three fresh clones, and `git diff --quiet -- graphify-out/graph.json`
-after each.
+builds the same graph as its neighbours: in a fresh clone per Python (say 3.11, 3.12 and 3.13) run
+`PYTHONHASHSEED=0 uvx --python <minor> --from graphifyy==<version> graphify update . --force`, then
+`git diff --quiet -- graphify-out/graph.json`.
 
 `always_run: true` is what makes the hook fire on a commit that only deletes files — without it the
 runner finds no existing files to check, skips the hook, and the deleted code stays in the graph.
@@ -208,6 +208,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      issues: read # for the milestone lookup below; drop with that step
 
     steps:
       # Only needed where github.token cannot open a pull request. The app needs
@@ -237,7 +238,8 @@ jobs:
             exit 1
           fi
           echo "Rebuilding with $pin"
-          # Same Python as the hook's language_version: the graph's communities differ on 3.11.
+          # Same minor version as the hook's language_version (graph communities were seen to
+          # differ on 3.11).
           PYTHONHASHSEED=0 uvx --python 3.12 --from "$pin" graphify update . --force
 
       # A rebuild on one platform is byte-for-byte reproducible — .graphifyignore pins what is
@@ -256,15 +258,17 @@ jobs:
 
       # Only where the default branch requires a milestone (a "Milestone Check" status): the bot's
       # pull request would otherwise never be mergeable. Drop this step and the `milestone:` input
-      # where there is no such check. Uses the newest open milestone, and opens the pull request without
-      # one if there is none, which the check then blocks, so keep one open.
+      # where there is no such check. Uses the highest-numbered open milestone (all pages), and opens
+      # the pull request without one if there is none, which the check then blocks, so keep one
+      # open. Needs `issues: read` in the job's permissions on a private repository.
       - name: Pick a milestone
         id: milestone
         if: steps.drift.outputs.drifted == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          number=$(gh api "repos/$GITHUB_REPOSITORY/milestones?state=open" --jq 'max_by(.number).number // empty')
+          number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/milestones?state=open" \
+            --jq '.[].number' | sort -n | tail -1)
           echo "number=$number" >> "$GITHUB_OUTPUT"
 
       - name: Open pull request
@@ -330,8 +334,8 @@ Querying it is cheaper and more accurate than grepping. The rules:
   only, no model call, no network. `--force` keeps your rebuild equal to the one the commit hook
   and CI produce; without it the rebuild is incremental and drifts.
 - Ignore `built_at_commit` in the graph, and `GRAPH_REPORT.md`'s "built from commit … compare to
-  check if the graph is stale". `update` rewrites that field only when the graph changes, so it
-  usually names an old commit and is not a staleness signal. Do not rebuild on the strength of it.
+  check if the graph is stale". `update` leaves that field alone when nothing changed (seen once to
+  rewrite it when the graph did), so it usually names an old commit and is not a staleness signal. Do not rebuild on the strength of it.
 - Use the pinned release, the one in the commit-check config, so your rebuild clusters the same way
   the hook does: `uvx --from graphifyy==<version> graphify ...`.
 - `graphify-out/graph.json` is generated. Do not read it directly, do not review it in a diff, and
@@ -383,7 +387,8 @@ Day to day:
 - If a rebuild is ever refused because the graph would shrink — you deleted code — use
   `GRAPHIFY_FORCE=1 git commit ...`. It usually just shrinks and says nothing.
 - If the graph ever conflicts in a merge, rebuild rather than edit it:
-  `rm graphify-out/graph.json && PYTHONHASHSEED=0 graphify update . --force && git add graphify-out/graph.json`.
+  `rm graphify-out/graph.json && PYTHONHASHSEED=0 graphify update . --force &&
+  git add graphify-out/graph.json` (POSIX shell).
 - A changed `graph.json` in a pull request is generated output. It is one line, collapsed by
   GitHub, and is not reviewed.
 - The rebuild may rewrite the graph the first time you commit in a working environment, and the
