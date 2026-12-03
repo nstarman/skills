@@ -3,6 +3,9 @@
 One section per block, in the order [SKILL.md](../SKILL.md) calls for them. Copy-paste material
 only: the reasoning is in SKILL.md, and if the two disagree, SKILL.md is wrong.
 
+The Markdown blocks are wrapped at 100 columns. A repository running `prettier --prose-wrap=always`
+rewraps them at 80 on the first commit, so run its hooks over the new Markdown before committing.
+
 Replace `<version>`, `<default-branch>` and `<agent-guidance-file>` everywhere. Nothing here may
 carry another repository's name into the one being wired.
 
@@ -32,6 +35,18 @@ YAML first: for a Python library it is usually the biggest single noise source a
 mapping keys, not structure — on one repository 258 nodes from `.github/workflows`, 58 from
 `mkdocs.yml`, 20 from the commit-check config. The globs beat a `.github/` entry, which misses the
 root-level files. Add `*.tex`, `*.bib`, `*.pdf` only where there is prose or a paper.
+
+To commit the library source and nothing else, an allowlist beats a growing blocklist, and it worked
+first time on a small repository (203 nodes, all from `src/`):
+
+```gitignore
+# Index only the package source; everything outside src/ is out.
+/*
+!/src/
+```
+
+Then say in CONTRIBUTING and the agent rules that tests are not indexed, so the graph cannot say
+which tests cover a symbol and grep is the answer ([scope.md](scope.md) has the reasoning).
 
 A bare `dir/` entry prunes that directory at **any** depth, gitignore-style — on a monorepo that one
 line, not the extension list, decides the file's size. `#` comments and blank lines are allowed, so
@@ -107,7 +122,9 @@ fight the hook on every commit.
         # graphifyy requires >=3.11.5,<3.15, and `language: python` otherwise builds the hook's
         # environment with whatever Python the hook runner itself is on. On a runner using 3.15 the
         # install fails with a pip error naming no version at all, and the contributor gets no graph
-        # and no clue. Pin to this repository's own Python (.python-version / requires-python).
+        # and no clue. Pin a version inside that range, and use the same one in `uvx --python` in
+        # the drift workflow: the graph's communities differ between Python 3.11 and 3.12+, so the
+        # repository's own 3.11 floor can be the wrong choice. Build the committed graph with it.
         language_version: python3.12
         additional_dependencies: ["graphifyy==<version>"]
         entry: env PYTHONHASHSEED=0 graphify update . --force
@@ -132,7 +149,10 @@ from the one that built the committed copy.
 
 Check the pin's `Requires-Python` against the repository's floor before wiring: a repository whose
 minimum Python is above graphifyy's ceiling has no valid `language_version`, and that is worth
-knowing in advance rather than at a contributor's first commit.
+knowing in advance rather than at a contributor's first commit. Then confirm the version you chose
+builds the same graph as the others: `uvx --python 3.11 / 3.12 / 3.13 --from graphifyy==<version>
+graphify update . --force` in three fresh clones, and `git diff --quiet -- graphify-out/graph.json`
+after each.
 
 `always_run: true` is what makes the hook fire on a commit that only deletes files — without it the
 runner finds no existing files to check, skips the hook, and the deleted code stays in the graph.
@@ -217,11 +237,12 @@ jobs:
             exit 1
           fi
           echo "Rebuilding with $pin"
-          PYTHONHASHSEED=0 uvx --from "$pin" graphify update . --force
+          # Same Python as the hook's language_version: the graph's communities differ on 3.11.
+          PYTHONHASHSEED=0 uvx --python 3.12 --from "$pin" graphify update . --force
 
       # A rebuild on one platform is byte-for-byte reproducible — .graphifyignore pins what is
-      # indexed, PYTHONHASHSEED=0 pins community numbering, and update keeps the stored
-      # built_at_commit rather than rewriting it — so a plain diff is a true drift check.
+      # indexed, PYTHONHASHSEED=0 pins community numbering, and update leaves graph.json untouched
+      # when nothing changed — so a plain diff is a true drift check.
       - name: Check for drift
         id: drift
         run: |
@@ -232,6 +253,18 @@ jobs:
             echo "drifted=true" >> "$GITHUB_OUTPUT"
             echo "The committed graph has drifted from the code."
           fi
+
+      # Only where the default branch requires a milestone (a "Milestone Check" status): the bot's
+      # pull request would otherwise never be mergeable. Drop this step and the `milestone:` input
+      # where there is no such check. Uses the newest open milestone.
+      - name: Pick a milestone
+        id: milestone
+        if: steps.drift.outputs.drifted == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number=$(gh api "repos/$GITHUB_REPOSITORY/milestones?state=open" --jq 'max_by(.number).number')
+          echo "number=$number" >> "$GITHUB_OUTPUT"
 
       - name: Open pull request
         if: steps.drift.outputs.drifted == 'true'
@@ -257,6 +290,7 @@ jobs:
             Generated output, one line, collapsed by GitHub. Nothing to review beyond a green build.
           branch: chore/refresh-graphify
           delete-branch: true
+          milestone: ${{ steps.milestone.outputs.number }}
 ```
 
 `peter-evans/create-pull-request` is doing real work here: it opens a pull request or updates the
@@ -286,15 +320,17 @@ Querying it is cheaper and more accurate than grepping. The rules:
   - `graphify explain "<symbol>"` — one symbol and its neighbours
   - `graphify path "<A>" "<B>"` — how two things connect
   - `graphify-out/GRAPH_REPORT.md` — hubs and subsystems, for broad architecture review only
+
   Read source files for the lines a query has already located, not to find them.
+
 - Put this rule in every subagent prompt you write that explores the code. A subagent that greps
   from scratch undoes the point of the graph.
 - After changing code, refresh it: `PYTHONHASHSEED=0 graphify update . --force` — tree-sitter
   only, no model call, no network. `--force` keeps your rebuild equal to the one the commit hook
   and CI produce; without it the rebuild is incremental and drifts.
 - Ignore `built_at_commit` in the graph, and `GRAPH_REPORT.md`'s "built from commit … compare to
-  check if the graph is stale". `update` does not rewrite that field, so it names an old commit for
-  ever and is not a staleness signal. Do not rebuild on the strength of it.
+  check if the graph is stale". `update` rewrites that field only when the graph changes, so it
+  usually names an old commit and is not a staleness signal. Do not rebuild on the strength of it.
 - Use the pinned release, the one in the commit-check config, so your rebuild clusters the same way
   the hook does: `uvx --from graphifyy==<version> graphify ...`.
 - `graphify-out/graph.json` is generated. Do not read it directly, do not review it in a diff, and
@@ -336,7 +372,6 @@ Then query it:
 graphify query "how are <things> converted"   # a scoped subgraph for a question
 graphify explain "<SomeClass>"                # one symbol and its neighbours
 graphify path "<A>" "<B>"                     # how two things connect
-open graphify-out/graph.html                  # the clickable graph
 ```
 
 Day to day:
@@ -347,7 +382,7 @@ Day to day:
 - If a rebuild is ever refused because the graph would shrink — you deleted code — use
   `GRAPHIFY_FORCE=1 git commit ...`. It usually just shrinks and says nothing.
 - If the graph ever conflicts in a merge, rebuild rather than edit it:
-  `rm graphify-out/graph.json && graphify update . && git add graphify-out/graph.json`.
+  `rm graphify-out/graph.json && PYTHONHASHSEED=0 graphify update . --force && git add graphify-out/graph.json`.
 - A changed `graph.json` in a pull request is generated output. It is one line, collapsed by
   GitHub, and is not reviewed.
 - The rebuild may rewrite the graph the first time you commit in a working environment, and the

@@ -68,6 +68,12 @@ graph on every commit. Community numbering also depends on hash ordering, so eve
 `PYTHONHASHSEED=0`. Pin what is current when you wire (0.9.119 at writing), not an old pin: the graph
 records what built it.
 
+**The Python version is part of the pin.** graphifyy needs Python >=3.11.5,<3.15, so the hook sets
+`language_version`, and the weekly job passes the same version to `uvx --python`. Do not default to
+the repository's own floor: on one repository with `requires-python = ">=3.11"`, builds on 3.12,
+3.13 and 3.15 were byte-identical and a build on 3.11 put 10 of 203 nodes in different communities.
+Build the graph you commit with the version the hook and the job will use, and check it (step 8).
+
 ## What the graph is reproducible across, and what it is not
 
 **graphify's output depends on the set of files on disk, not just the tracked ones.** A graph is
@@ -340,12 +346,15 @@ SKIP=graphify-update,check-useless-excludes git commit -m "chore: commit the gra
 git add graphify-out/graph.json && git commit --amend --no-edit
 ```
 
-Expect phase 1 to fail once on a repository with a formatter: the hook reformats a file you staged,
+Expect phase 1 to run the repository's whole hook set (the first run installs every hook
+environment, which took more than two minutes and outran a two-minute tool timeout: run it in the
+background), and to fail once on a repository with a formatter: the hook reformats a file you staged,
 you re-add and re-run. And expect the amend to run the repository's **whole** hook set — type
 checkers included — not just the graph hook, so allow for it taking minutes the first time while
 environments install. The amend runs with the graph in the index, so the exclusions now match and the
 rebuild hook gets its first real test — does the hook agree with the clone-built graph? Use
 `SKIP=graphify-update` on the amend only if your checkout is built, and so cannot reproduce it.
+A later message-only amend after you have run the tests is the same case: do message edits first.
 `--no-verify` is not the answer: it skips the rebuild hook too, which is the one you want to run.
 
 **Check**: a fresh clone of the branch has `graphify-out/graph.json` and nothing else under
@@ -392,7 +401,10 @@ than waiting to be surprised.**
    (quote the `?ref=`, or zsh eats it). Check the ruleset for anything else a bot commit would trip.
 
    While you are in the ruleset, note which **status checks** are required: the bot's pull request
-   has to pass them too, and a check that cannot run on a bot branch blocks it for ever.
+   has to pass them too, and a check that cannot run on a bot branch blocks it for ever. A required
+   **milestone check** is one: the block's *Pick a milestone* step and `milestone:` input exist for
+   it, and should be dropped where there is none. Dependabot's own pull requests are the model: see
+   what milestone the repository gives them.
 
 Then **match the repository's commit-message convention** in the block's `commit-message` and
 `title`. Where a `commitizen` hook or `.czrc` validates messages, check what it actually accepts
@@ -470,6 +482,10 @@ and set `user.name`/`user.email` if the clone does not inherit them. Check 4 nee
 3. **A merge of two branches that both changed code.** Branch twice from one commit, change
    different files, commit both, merge. There must be no conflict in `graph.json`. To see that the
    driver is what did it, try the same merge in a clone without it registered: that one conflicts.
+   Remove it with `git config --remove-section merge.graphify`: unsetting only `.driver` leaves the
+   `.name` key and git then dies with "custom merge driver graphify lacks command line" instead of
+   conflicting. The probe edits go through the repository's hooks, so they must pass its linter
+   (an unannotated `def probe(): ...` failed `ANN202`), and `pre-commit install` takes no `-q`.
 4. **A fresh clone answers a question**:
    `uvx --from graphifyy==<version> graphify query "how does X work"` with no build step first.
 5. **The repository-wide check job.** Run whatever CI job runs every hook over every file, or run
