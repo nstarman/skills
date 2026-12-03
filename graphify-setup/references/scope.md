@@ -64,7 +64,52 @@ size. Measured on one monorepo: the extension globs removed 570 of 8,791 nodes; 
 largest single block of nodes, and both answers are defensible: tests out, because the graph is for
 navigating the library and test fixtures crowd out its hubs; or tests in, because "what covers this
 function" is a question worth asking the graph. What is not defensible is deciding it silently and
-differently in every repository. Keep them unless the graph's hubs come out as test fixtures.
+differently in every repository. Keep them unless the graph's hubs come out as test fixtures, or
+unless the committed file would be large: most of the fleet's committed graphs are now `src/` only
+(see the next section), and in a repository that does that, say plainly where the contributors and
+agents read it that graphify's "which tests cover this symbol" lookups find nothing, and that grep
+is the answer.
+
+## An allowlist instead of a blocklist
+
+To commit the library source and nothing else, write the scope as an allowlist rather than a growing
+list of exclusions:
+
+```gitignore
+/*
+!/src/
+```
+
+`/*` ignores every top-level entry and `!/src/` brings the source back, so a new top-level directory
+stays out until someone chooses to add it. Comments and blank lines are allowed; use them to say what
+is left out and why, and give the reason, not node counts, which go stale at the next commit.
+
+Price it from the survey first, as above. Two things the simulation gets wrong:
+
+- It drops every node with no `source_file`, which are the external imports (58 of 399 nodes in one
+  repository), so the built graph is a little larger than the prediction (341 predicted, 399
+  built).
+- It cannot see what a rebuild will index that the survey did not, such as shell scripts (graphify
+  classifies a file by its shebang as well as its extension).
+
+### A research repository
+
+A repository that holds experiments as well as a package (`src/`, `tests/`, `specs/`, `scripts/`,
+`slurm/`, `results/`, `examples/`, `docs/`) is dominated by things that are not the library, and
+the survey is where that shows. One such repository had 1,353 survey nodes of which `src/` was 341:
+
+- **Data and job scripts contributed nothing.** `results/` and `slurm/` gave zero nodes at any scope,
+  because graphify has no extractor for `.npz` or `.sbatch`, so the feared case of data swamping the
+  graph does not occur.
+- **Prose about the code is what swamps it.** Markdown and YAML are indexed as headings and mapping
+  keys: 172 nodes from `specs/`, 103 from agent skills under `.claude/`, 146 from a spec-kit's
+  `.specify/` templates and scripts. A list of extensions does not name that, but a directory
+  allowlist does.
+- **Drivers that call into the library are glue.** Two argparse scripts of 220 lines were 12 nodes
+  and put no logic in the graph that `src/` does not already have.
+- **`.claude/worktrees/` holds whole copies of the repository** where sessions use worktrees, so a
+  rebuild in a checkout that has them would index the repository again for each one. An allowlist
+  makes that impossible without a special case.
 
 ## Repository-specific exclusions worth checking for
 
