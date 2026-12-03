@@ -15,6 +15,17 @@ none of them was visible by reading.
 - Check 4 needs a clone taken **after** step 9's amend, ideally of the pushed branch, since a step-8
   clone has no graph in it and fails with an alarming and meaningless "graph file not found".
 
+## One fresh clone per check
+
+Each check changes the clone: a deletion commit rewrites the graph, a merge leaves a merge commit, a
+perturbation rewrites `graph.json`. Reusing one clone makes a later check start from the earlier one's
+leftovers; a recommit after an earlier check left a rebuilt graph in the working tree then fails the
+hook a second time and looks like a hook fault. Take a new clone of the pushed branch for each, and
+`reset --hard` to the starting commit between the two probes of check 3.
+
+Check 3's no-driver merge needs the **pre-merge** commits: after merging branch X with Y, `X` is the
+merge commit, and merging `Y` into it reports "Already up to date". Note both SHAs first.
+
 ## Check 2: a commit that deletes code
 
 Remove a module and commit. The graph must shrink in that same commit. If the hook reports "no files to

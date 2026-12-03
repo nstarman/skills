@@ -62,3 +62,17 @@ messages, check what it actually accepts rather than assuming: one repository on
 `cz-conventional-gitmoji` rejected a plain `chore(graph):` subject and another accepted it. The
 action's own commit goes through the API and escapes local hooks, but the pull-request title becomes
 the squash subject.
+
+## Is the App installed on this repository?
+
+Organization secrets that are visible to a repository say nothing about whether the App behind them
+is installed on it, and the token step fails if it is not. Read both:
+
+```bash
+gh api repos/<owner>/<repo>/actions/organization-secrets --jq '.secrets[].name'
+gh api orgs/<org>/installations --jq '.installations[] | "\(.app_slug) \(.repository_selection)"'
+```
+
+The second needs organization-owner scope. An installation listed as `selected` still has to include
+this repository. If the App is missing the first dispatch fails at "Mint a GitHub App token", which is
+the one step nothing before the merge exercises.

@@ -349,8 +349,9 @@ Querying it is cheaper and more accurate than grepping. The rules:
   only, no model call, no network. `--force` keeps your rebuild equal to the one the commit hook
   and CI produce; without it the rebuild is incremental and drifts.
 - Ignore `built_at_commit` in the graph, and `GRAPH_REPORT.md`'s "built from commit … compare to
-  check if the graph is stale". `update` leaves that field alone when nothing changed (seen once to
-  rewrite it when the graph did), so it usually names an old commit and is not a staleness signal. Do not rebuild on the strength of it.
+  check if the graph is stale". `update` leaves that field alone when nothing changed and sets it to the
+  current HEAD whenever it rebuilds, so it names whichever commit last rebuilt the graph and is not a
+  staleness signal. Do not rebuild on the strength of it.
 - Use the pinned release, the one in the commit-check config, so your rebuild clusters the same way
   the hook does: `uvx --from graphifyy==<version> graphify ...`.
 - `graphify-out/graph.json` is generated. Do not read it directly, do not review it in a diff, and

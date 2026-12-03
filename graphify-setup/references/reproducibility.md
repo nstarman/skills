@@ -78,6 +78,23 @@ The runbook depends on all three:
   real pull request that changes three edges and nothing else. Expected, not a bug — but say so in
   the pull request, or a reviewer will read it as one.
 
+## Building on top of a graph is not building from scratch
+
+`update --force` clusters starting from the graph already on disk. Same changed tree, two builds,
+measured on a 400-node graph: one on top of the committed graph, one after `rm -rf graphify-out`.
+Identical nodes and links, **207 of 400 community ids different**. So once a repository has a
+committed graph its community numbering depends on the history of rebuilds, not only on the tree:
+
+- the **first** graph is the from-scratch one (step 8), and that is the canonical flavour;
+- every later hook rebuild is on top of the previous graph, and so is the weekly job's, so they agree
+  with each other and leave an unchanged graph untouched;
+- a from-scratch rebuild of a later commit (step 14's "rebuild in a fresh clone") gives an equivalent
+  graph with different community ids. That is not drift and not a fault.
+
+After a **scope change** the committed graph is the old scope's, and building on top of it gave a
+different numbering from scratch for every node. So `rm -rf graphify-out` in the clone before the
+build, even though a fresh clone looks clean: it carries the committed graph.
+
 ## Making the byte-identity check mean something
 
 With `graph.json` already present and nothing changed, `update --force` does not rewrite the file at

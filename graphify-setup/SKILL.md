@@ -99,10 +99,14 @@ enforced, and a graph a few edges off is accepted rather than fought.
 ### 1. Install the pinned tool and look before you wire
 
 ```bash
-uv tool install "graphifyy==<version>"   # or run it with uvx, as above
+uv tool install --python 3.12 "graphifyy==<version>"   # or run it with uvx, as above
 cd <repo>
 PYTHONHASHSEED=0 graphify extract . --code-only
 ```
+
+Pass `--python` with the version the hook will use. Without it `uv` picks its own default, and on one
+machine that was Python 3.15, outside graphifyy's `>=3.11.5,<3.15`, so the tool ran on an interpreter
+the hook and the weekly job never would. `graphify` itself does not warn.
 
 **This graph is a survey, not the one you commit.** You are building it to find out what graphify
 indexes in this repository, which is what step 2 needs. The graph that gets committed is built in
@@ -295,6 +299,9 @@ Now that the scope and the hook exist, build the real graph **with the command t
 PYTHONHASHSEED=0 graphify update . --force
 ```
 
+Run it on the hook's Python, not the installed tool's:
+`PYTHONHASHSEED=0 uvx --python <language_version> --from graphifyy==<version> graphify update . --force`.
+
 **From a fresh clone with nothing generated in it** — see the reproducibility section above. Your
 own checkout almost certainly does not qualify: installing the package writes `_version.py`, and
 that alone moves nearly half the nodes to different community ids. So:
@@ -358,6 +365,8 @@ environments install. The amend runs with the graph in the index, so the exclusi
 rebuild hook gets its first real test — does the hook agree with the clone-built graph? Use
 `SKIP=graphify-update` on the amend only if your checkout is built, and so cannot reproduce it.
 A later message-only amend after you have run the tests is the same case: do message edits first.
+`uv run` (the hook runner, `pytest`) recreates the generated version file on every call, so delete it
+as the **last** step before the amend, after anything that runs through `uv run`.
 `--no-verify` is not the answer: it skips the rebuild hook too, which is the one you want to run.
 
 **Check**: a fresh clone of the branch has `graphify-out/graph.json` and nothing else under
@@ -378,7 +387,10 @@ happen until your pull request has merged. Settle them now by reading the rules
 
 1. **A token that may open a pull request.** `github.token` often cannot. Either the repository
    already has an App or PAT for bot pull requests, or it does none and you create one: one App per
-   owner, before the first repository ([references/app-setup.md](references/app-setup.md)).
+   owner, before the first repository ([references/app-setup.md](references/app-setup.md)). Where the
+   secrets are organization-level, "visible to this repository" is not "the App is installed on it":
+   check both ([references/drift-job.md](references/drift-job.md)), because the first dispatch is a
+   merge away.
 2. **Commits that satisfy the default branch's rules.** Under `required_signatures` the action's plain
    git push is unsigned, and its pull request can only be merged with an administrator override.
    `sign-commits: true` fixes it, and also clears an unattributed-changes rule. Note any required
@@ -434,6 +446,11 @@ README line, which would point at itself, and point the agent-rules block at the
 **If the README or docs pages are executed** (Sybil, doctest, pytest-codeblocks), a Python block in
 the new section would run in CI. Keep every block `bash`, and check that the collected region count
 is the same before and after.
+
+**Run every example query in the section against the committed graph before you commit it.** The
+block's `<A>`/`<B>` placeholders invite a constant or a variable, which is not a node (`No node
+matching ...`), and `graphify path` is directed, so a pair with a path only the other way reports "No
+directed path found". Use classes and functions, and a pair `path` actually connects.
 
 **Check**: read the README as someone who only wants to install the package. One line, pointing
 elsewhere.
