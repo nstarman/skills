@@ -256,14 +256,15 @@ jobs:
 
       # Only where the default branch requires a milestone (a "Milestone Check" status): the bot's
       # pull request would otherwise never be mergeable. Drop this step and the `milestone:` input
-      # where there is no such check. Uses the newest open milestone.
+      # where there is no such check. Uses the newest open milestone, and fails the pull request step
+      # if there is none, so keep one open.
       - name: Pick a milestone
         id: milestone
         if: steps.drift.outputs.drifted == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          number=$(gh api "repos/$GITHUB_REPOSITORY/milestones?state=open" --jq 'max_by(.number).number')
+          number=$(gh api "repos/$GITHUB_REPOSITORY/milestones?state=open" --jq 'max_by(.number).number // empty')
           echo "number=$number" >> "$GITHUB_OUTPUT"
 
       - name: Open pull request
