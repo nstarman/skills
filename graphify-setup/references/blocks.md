@@ -114,8 +114,10 @@ fight the hook on every commit.
         # per-clone setup to forget: register the merge driver, then rebuild. The driver points at
         # this hook environment's own interpreter, and is rewritten on every commit, so a cache
         # that was cleaned heals itself at the next one. No `: ` inside the string (a YAML plain
-        # scalar), hence `dict(...)` rather than a `{...}` literal.
-        entry: python -c "import os, subprocess, sys; subprocess.call(['git', 'config', 'merge.graphify.name', 'graphify graph.json union merge']); subprocess.call(['git', 'config', 'merge.graphify.driver', repr(sys.executable) + ' -m graphify merge-driver %O %A %B']); sys.exit(subprocess.call(['graphify', 'update', '.', '--force'], env=dict(os.environ, PYTHONHASHSEED='0')))"
+        # scalar), hence `dict(...)` rather than a `{...}` literal. `chr(39)` and `chr(92)` are a single
+        # quote and a backslash: the path is quoted for the shell git runs the driver in, with forward
+        # slashes on Windows, and the entry itself is double-quoted so cannot hold either.
+        entry: python -c "import os, subprocess, sys; subprocess.call(['git', 'config', 'merge.graphify.name', 'graphify graph.json union merge']); subprocess.call(['git', 'config', 'merge.graphify.driver', chr(39) + sys.executable.replace(chr(92), '/') + chr(39) + ' -m graphify merge-driver %O %A %B']); sys.exit(subprocess.call(['graphify', 'update', '.', '--force'], env=dict(os.environ, PYTHONHASHSEED='0')))"
         pass_filenames: false
         always_run: true
         # Only where `default_stages` includes `pre-push`: without this the hook runs a second full
