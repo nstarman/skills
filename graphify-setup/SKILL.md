@@ -374,6 +374,11 @@ than waiting to be surprised.**
    App or secret before the first one and have every workflow read it. Committing the app-token step
    against secrets that do not exist yet is defensible (the weekly run fails loudly at that step,
    which is the signal it is unconfigured), but choose it, and say so in a comment.
+   [references/app-setup.md](references/app-setup.md) has the creation, install and secrets
+   steps, and what went wrong doing them: an App owned by a personal account cannot be installed
+   on an organization, so a fleet that spans both needs two; the install page defaults to
+   **All repositories**; and `op read ... | gh secret set` creates an empty secret when `op read`
+   fails.
 2. **Commits that satisfy the default branch's rules.** Read the ruleset, which takes two calls —
    the listing does not include the rules: `gh api repos/<owner>/<repo>/rulesets` then
    `gh api repos/<owner>/<repo>/rulesets/<id>`. Under a `required_signatures` ruleset the
@@ -435,6 +440,14 @@ uses `#` for every section will nest the block's `###` wrongly.
   link you added to CONTRIBUTING must be an absolute URL, because repository-relative links break
   once the file is rendered inside the docs.
 
+**No CONTRIBUTING at all** (a small or single-author repository): do not create one to hold a
+section. Put the contributor section in the README under its own `## Code graph` heading, skip the
+README line, which would point at itself, and point the agent-rules block at the README anchor.
+
+**If the README or docs pages are executed** (Sybil, doctest, pytest-codeblocks), a Python block in
+the new section would run in CI. Keep every block `bash`, and check that the collected region count
+is the same before and after.
+
 **Check**: read the README as someone who only wants to install the package. One line, pointing
 elsewhere.
 
@@ -461,11 +474,15 @@ and set `user.name`/`user.email` if the clone does not inherit them. Check 4 nee
    `uvx --from graphifyy==<version> graphify query "how does X work"` with no build step first.
 5. **The repository-wide check job.** Run whatever CI job runs every hook over every file, or run
    it locally the way CI does. It must not rebuild the graph. This is the check that passes on your
-   machine and fails in CI, so it is worth doing before the pull request rather than after.
+   machine and fails in CI, so it is worth doing before the pull request rather than after. A repository
+   with no hook runner and no lint job has no such job: confirm nothing collects `graph.json`, and
+   move on.
 6. **The drift workflow**, which can only be done **after** the merge: GitHub exposes
    `workflow_dispatch` only for workflows already on the default branch, so `gh workflow run`
    cannot reach it from the branch. Dispatch it once it is merged. It should finish green, and
-   either open no pull request or open one that normalises a few edges to the runner's platform.
+   either open no pull request or open one that normalises a few edges to the runner's platform. It
+   may instead open one that brings the graph up to date with commits that landed after your merge
+   without the hook running; that is the job working.
 
 Then open the pull request. Describe the five committed artefacts, not the commits.
 

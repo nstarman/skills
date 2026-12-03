@@ -47,6 +47,16 @@ Some repositories ignore all of `graphify-out/` and rebuild it with a named task
   path. Two things come free: a raw git hook has no file filter, so `always_run` is moot and a
   deletion-only commit rebuilds; and there is no `SKIP` machinery to explain.
 
+  `core.hooksPath` is shared git config, so it applies to every worktree of a clone, and it names a
+  **directory**. A checkout from before the wiring merged has no `.githooks/`, and git skips a
+  missing hooks directory **silently**: commits there rebuild nothing, however carefully the
+  contributor set it up. Update those checkouts, and expect the weekly job to catch what they miss.
+
+  To confirm a commit was signed when it was made with 1Password's SSH agent, read the header,
+  `git cat-file commit HEAD | grep -c gpgsig`: `git log --format=%G?` prints `N` and git complains
+  that `gpg.ssh.allowedSignersFile` is not configured, which is a verification gap, not a failed
+  signing.
+
   Introducing a minimal `.pre-commit-config.yaml` just for this hook is the obvious alternative and
   usually the wrong one: `pre-commit install` is per clone too, so a committed config buys nothing
   over a tracked hook script while adding a tool to the dev loop. Which also qualifies step 6's
