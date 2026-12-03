@@ -228,7 +228,8 @@ and fails on another platform.
 
 Add the hook to the repository's committed commit-check configuration (block: *rebuild hook*). It
 is a `local` hook pinned to `<version>`, with `pass_filenames: false`, `always_run: true`, and
-`graphify update . --force` as its command.
+`graphify update . --force` as its command (run inside the `python -c` entry, which first registers the
+merge driver: step 7).
 
 Check `default_stages` in that file first. Where it includes `pre-push`, this hook inherits it and
 runs a second full rebuild on every push — one that can only report what the commit hook already
@@ -267,9 +268,10 @@ Four more notes, since this is where the runbook leaves upstream's page:
 
 Git refuses to take a merge-driver command from a tracked file, which is a security property, not an
 oversight, so the registration cannot be committed. The **commit hook does it instead**: the entry in
-step 6 runs these `git config` calls on every commit, and a merge that conflicts on `graph.json`
-needs both sides to have changed it, which means the contributor already committed with the hook. So
-nothing is added to CONTRIBUTING's setup steps in the usual case.
+step 6 runs these `git config` calls on every commit. A contributor who changed the graph has already
+committed with the hook, so their own merges are covered. It does not cover a clone that merges or
+rebases before its first commit, a maintainer who only pulls, or a cleaned hook cache: for those the
+CONTRIBUTING section keeps the manual lines next to its merge-conflict advice.
 
 ```bash
 PY="$(sed -n '1s/^#!//p' "$(command -v graphify)")"
@@ -278,8 +280,8 @@ git config merge.graphify.driver "\"$PY\" -m graphify merge-driver %O %A %B"
 ```
 
 Those three lines are the manual form, for a clone that has never run the hook (a contributor who
-commits only with `SKIP=graphify-update`, or a CI job that merges) and for your own verification
-clone in step 13. They point at the interpreter rather than the `graphify` script, so merges also
+commits only with `SKIP=graphify-update`, a clone that merges or rebases before its first commit, or
+a CI job that merges). They point at the interpreter rather than the `graphify` script, so merges also
 work in GUI git clients, where `PATH` is not the shell's. The hook's version points at the hook
 environment's interpreter and is rewritten on every commit, so a cleaned cache heals at the next
 one; a merge made before that fails with a "not found" error, and the manual form fixes it.
@@ -436,7 +438,8 @@ uses `#` for every section will nest the block's `###` wrongly.
 
 - **`CONTRIBUTING.md`** gets the real explanation: what the graph is, that parsing is local
   tree-sitter work and nothing leaves the machine, that each edge is marked as read from the source
-  or inferred, the merge driver (registered by the hook, with the manual form from step 7 for a clone that skips it), the rebuild-and-stage loop from step 6,
+  or inferred, the merge driver (registered by the hook, with the manual form from step 7 beside the
+  merge-conflict advice for a clone the hook has not run in), the rebuild-and-stage loop from step 6,
   and every escape from the blocks file. Add the line that stops the churn from reading as a bug:
   a rebuild that rewrites the graph in your checkout is expected if you have built the package —
   stage it and commit.

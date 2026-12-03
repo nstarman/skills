@@ -113,7 +113,8 @@ fight the hook on every commit.
         # Two jobs in one Python call, so there is no `env` to be missing on Windows and no
         # per-clone setup to forget: register the merge driver, then rebuild. The driver points at
         # this hook environment's own interpreter, and is rewritten on every commit, so a cache
-        # that was cleaned heals itself at the next one. No `: ` inside the string (a YAML plain
+        # that was cleaned heals itself at the next one. Best effort: a failed `git config` is not
+        # reported, only the rebuild's exit code is. No `: ` inside the string (a YAML plain
         # scalar), hence `dict(...)` rather than a `{...}` literal. `chr(39)` and `chr(92)` are a single
         # quote and a backslash: the path is quoted for the shell git runs the driver in, with forward
         # slashes on Windows, and the entry itself is double-quoted so cannot hold either.
@@ -363,7 +364,9 @@ Day to day:
 - If a rebuild is ever refused because the graph would shrink — you deleted code — use
   `GRAPHIFY_FORCE=1 git commit ...`. It usually just shrinks and says nothing.
 - If the graph ever conflicts in a merge, rebuild rather than edit it:
-  `rm graphify-out/graph.json && graphify update . && git add graphify-out/graph.json`.
+  `rm graphify-out/graph.json && graphify update . && git add graphify-out/graph.json`. If the
+  conflict came from a merge or rebase before this clone's first commit, the merge driver was not
+  registered yet: run the three `git config` lines from the bullet above, then redo the merge.
 - A changed `graph.json` in a pull request is generated output. It is one line, collapsed by
   GitHub, and is not reviewed.
 - The rebuild may rewrite the graph the first time you commit in a working environment, and the
