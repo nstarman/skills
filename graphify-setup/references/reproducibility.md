@@ -12,7 +12,7 @@ single most important property of the tool for this profile, and the least obvio
 | built the same way | result |
 |---|---|
 | same OS, fresh clone, nothing generated in it | byte-identical across independent clones, warm cache or cold |
-| a checkout that has installed the package, run the tests or built the docs | identical nodes, edges and community *names*, but ~45% of nodes get a different community *id* |
+| a checkout holding a generated `src/**/_version.py` | identical nodes and community *names*; up to 44% of community *ids* move, or none do, plus an edge or two |
 | different OS | a few edges differ, nothing else: 3 of 9,674 measured |
 | different Python minor version | measured once: 3.12 and 3.13 identical, 3.11 put 10 of 203 nodes in different communities |
 
@@ -81,18 +81,30 @@ The runbook depends on all three:
 ## Making the byte-identity check mean something
 
 With `graph.json` already present and nothing changed, `update --force` does not rewrite the file at
-all — no `Rebuilt: N nodes, M edges` line, just "Code graph updated". Byte-identity is then trivially
+all: no `Rebuilt: N nodes, M edges` line, just "Code graph updated". Byte-identity is then trivially
 true, so step 8's check can be ticked without having tested anything. Either watch for that
-`Rebuilt:` line, or perturb the graph first and confirm the rebuild restores it:
+`Rebuilt:` line, or perturb the graph first and confirm the rebuild restores it. Run this in a clone of
+the pushed branch, where `HEAD` holds the committed graph:
 
 ```bash
 python3 -c "
 import json; p='graphify-out/graph.json'
 g=json.load(open(p)); g['nodes']=g['nodes'][:-50]
 json.dump(g, open(p,'w'), separators=(',',':'))"
+rm -rf graphify-out/cache graphify-out/manifest.json
 PYTHONHASHSEED=0 graphify update . --force      # must print 'Rebuilt:'
-git diff --quiet -- graphify-out/graph.json && echo PASS
+python3 - <<'PY'
+import json, subprocess
+a = json.loads(subprocess.check_output(['git', 'show', 'HEAD:graphify-out/graph.json']))
+b = json.load(open('graphify-out/graph.json'))
+same = a['nodes'] == b['nodes'] and a['links'] == b['links']
+other = [k for k in a if k not in ('nodes', 'links') and a[k] != b.get(k)]
+print('PASS' if same else 'FAIL', '- other fields that differ:', other)
+PY
 ```
 
-That is what proved one 3,865-node graph reproducible: the same nodes, edges and bytes restored from
-a perturbation, with a cold AST cache.
+**Expect `PASS - other fields that differ: ['built_at_commit']`.** Compare nodes and links, not bytes:
+a rebuild that actually writes sets `built_at_commit` to the current HEAD, and a committed graph was
+built at an earlier commit, because it cannot contain its own hash. A `git diff --quiet` here fails on
+that one field even when the graph is correct. This was checked on a 431-node graph rebuilt on Python
+3.15 from a 50-node perturbation: nodes and links identical, `built_at_commit` the only difference.

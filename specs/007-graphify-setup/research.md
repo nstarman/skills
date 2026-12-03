@@ -447,3 +447,44 @@ against the graph needs.
 
 To stay inside the 500-line limit the escapes table moved into `references/blocks.md`, beside the
 contributor and agent blocks it is meant to be pasted into, and step 5's YAML moved there too.
+
+## R20. Making `src/` the default, and correcting my own checks
+
+Eight repositories came back with eight scope decisions, and the user had to correct several by hand.
+The skill had called the test suite a decision to make "deliberately", which produced exactly that.
+
+**What graphify itself says, read from its docs rather than assumed.** A good graph "comes from the
+files you wrote, not from vendored packages, build output, or secrets"; its example `.graphifyignore`
+excludes generated clients and a `tests/fixtures/` directory as "huge and repetitive". It never says
+to drop tests wholesale and gives no size budget for a committed graph, and its "which tests cover this
+symbol" lookup and test-coverage risk ranking read the tests from the graph. So excluding tests is
+this profile's trade, made because the graph is committed and rewritten on every code commit. The
+skill now says so, and makes `/*` then `!/src/` the default with a stated cost to name in each pull
+request, instead of presenting the decision as open.
+
+**Three defects of mine, fixed.**
+
+- The perturbation check I added tested for byte-identity with `git diff --quiet`, which fails on a
+  correct graph. A rebuild that actually writes sets `built_at_commit` to the current HEAD, and a
+  committed graph was built at an earlier commit because it cannot contain its own hash. Verified by
+  running it: a 431-node graph rebuilt on Python 3.15 from a 50-node perturbation had identical nodes
+  and links and differed only in that field. The check now compares nodes and links and says what to
+  expect.
+- A lead-in, "Three things follow, and the runbook depends on all three:", shipped in SKILL.md with no
+  list after it. Moving the reproducibility detail into `references/` in R18 left the sentence behind
+  and took the bullets. It is gone, and the three consequences are stated in the paragraph.
+- A "~45% of nodes" figure survived in the reference's table after the prose had been corrected to a
+  range. Now "up to 44%, or none".
+
+**One thing I planned and dropped.** I had meant to say that a hook built on `uvx` needs no Python pin,
+because `uvx` installs fine on a Python outside graphifyy's declared range: uv ignores a dependency's
+upper `Requires-Python` bound where pip enforces it, and a real build on 3.15.0 reproduced a committed
+graph. That is true, and it answers the wrong question. The merged runbook already treats the Python
+minor version as part of the pin for reproducibility, with a measurement that 3.11 differs from 3.12
+and 3.13, and that applies to `uvx` as much as to `language: python`. The no-hook-runner recipe now
+passes `uvx --python <minor>`.
+
+**Length.** `SKILL.md` had grown to 548 lines through three merged rounds. Two long passages moved into
+new references, not trimmed: `references/drift-job.md` (the token, ruleset and commit-message reading
+for step 10) and `references/verification.md` (the clone setup and the traps for step 13). It is now
+490 lines.
