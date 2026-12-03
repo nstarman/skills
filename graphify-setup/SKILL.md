@@ -36,9 +36,9 @@ the committed graph is built, or you commit one the hook immediately rewrites.
 | 5 | `<agent-guidance-file>`, `CONTRIBUTING.md`, `README.md`, docs | tells agents and humans the graph is there |
 
 Five committed artefacts, plus one that **cannot** be committed: the merge driver, a per-clone
-`git config` (step 7) that git refuses to take from a tracked file, so CONTRIBUTING tells each
-contributor to run it once. Don't hunt for it in the repository, and don't count it when describing
-what the change adds.
+`git config` (step 7) that git refuses to take from a tracked file. The commit hook registers it on
+every commit, so contributors run nothing. Don't hunt for it in the repository, and don't count it
+when describing what the change adds.
 
 This is the one profile, based on upstream's
 [team-workflows guide](https://docs.graphify.com/guides/team-workflows); where the runbook departs
@@ -255,8 +255,8 @@ Four more notes, since this is where the runbook leaves upstream's page:
 - **Upstream's "skip when only the graph is staged" guard is gone**, deliberately: `always_run`
   overrides it. A second commit after staging the graph re-runs the rebuild, finds nothing to
   change and passes.
-- **`entry: env PYTHONHASHSEED=0 …` assumes `env` is on `PATH`**, so the block is not
-  Windows-safe as written.
+- **The entry is a `python -c` call, not `env PYTHONHASHSEED=0 …`**, because `env` is not on `PATH`
+  on Windows. The same call registers the merge driver (step 7), so neither needs a per-clone step.
 - **The hook does not stage the result.** Like a formatter, it rebuilds and fails; you
   `git add graphify-out/graph.json` and commit again. Say this in CONTRIBUTING (step 12) or every
   contributor meets it as a mystery.
@@ -265,8 +265,11 @@ Four more notes, since this is where the runbook leaves upstream's page:
 
 ### 7. Register the merge driver
 
-Once per clone, and it cannot be committed — git refuses to take a merge-driver command from a
-tracked file, which is a security property, not an oversight:
+Git refuses to take a merge-driver command from a tracked file, which is a security property, not an
+oversight, so the registration cannot be committed. The **commit hook does it instead**: the entry in
+step 6 runs these `git config` calls on every commit, and a merge that conflicts on `graph.json`
+needs both sides to have changed it, which means the contributor already committed with the hook. So
+nothing is added to CONTRIBUTING's setup steps in the usual case.
 
 ```bash
 PY="$(sed -n '1s/^#!//p' "$(command -v graphify)")"
@@ -274,11 +277,16 @@ git config merge.graphify.name "graphify graph.json union merge"
 git config merge.graphify.driver "\"$PY\" -m graphify merge-driver %O %A %B"
 ```
 
-Pointing at the interpreter rather than the `graphify` script means merges also work in GUI git
-clients, where `PATH` is not the shell's.
+Those three lines are the manual form, for a clone that has never run the hook (a contributor who
+commits only with `SKIP=graphify-update`, or a CI job that merges) and for your own verification
+clone in step 13. They point at the interpreter rather than the `graphify` script, so merges also
+work in GUI git clients, where `PATH` is not the shell's. The hook's version points at the hook
+environment's interpreter and is rewritten on every commit, so a cleaned cache heals at the next
+one; a merge made before that fails with a "not found" error, and the manual form fixes it.
 
-**Check**: `git config merge.graphify.driver` prints the command. This step goes in CONTRIBUTING
-as a one-time setup line, because every clone needs it.
+**Check**: after one commit with the hook, `git config merge.graphify.driver` prints a path inside
+the hook runner's cache, and a merge of two branches that both changed the graph (step 13) needs no
+manual `git config`.
 
 ### 8. Build the graph you will commit
 
@@ -428,7 +436,7 @@ uses `#` for every section will nest the block's `###` wrongly.
 
 - **`CONTRIBUTING.md`** gets the real explanation: what the graph is, that parsing is local
   tree-sitter work and nothing leaves the machine, that each edge is marked as read from the source
-  or inferred, the one-time merge-driver setup from step 7, the rebuild-and-stage loop from step 6,
+  or inferred, the merge driver (registered by the hook, with the manual form from step 7 for a clone that skips it), the rebuild-and-stage loop from step 6,
   and every escape from the blocks file. Add the line that stops the churn from reading as a bug:
   a rebuild that rewrites the graph in your checkout is expected if you have built the package —
   stage it and commit.
@@ -457,8 +465,10 @@ elsewhere.
 four blocking defects, and every one of them surfaced here or in CI. None was visible by reading.
 
 First, set the verification clone up, or checks 2 and 3 pass without testing anything: `git clone`
-installs **no** hooks, so run the hook runner's `install` there, register the merge driver (step 7),
-and set `user.name`/`user.email` if the clone does not inherit them. Check 4 needs a clone taken
+installs **no** hooks, so run the hook runner's `install` there and set `user.name`/`user.email` if
+the clone does not inherit them. Do not register the merge driver by hand: make a commit that runs
+the hook and confirm it registered itself (`git config merge.graphify.driver`), which is step 7's
+check. Check 4 needs a clone taken
 **after** step 9's amend — ideally of the pushed branch — since a step-8 clone has no graph in it.
 
 1. **A rebuild in a fresh clone is byte-identical** (step 8's check). The cheapest of these, and the
