@@ -201,10 +201,44 @@ project directory you are authorized to use, and don't repeat recursive scans of
   `https://github.com` and `https://pypi.org/simple/` both answered 200, and github.com port 22 was
   open (an actual deploy-key `git pull` from a job is still untested). `git pull` and `git push` are
   fine on the login node.
+- **The OS is CentOS 7 (glibc 2.17)** on the login and compute nodes checked (2 December 2026). Wheels
+  built for `manylinux_2_27` or newer don't install: uv reports `no wheels with a matching platform
+  tag (e.g., manylinux_2_17_x86_64)`. JAX 0.11's CUDA wheels (`jax-cuda12-pjrt`) are one example;
+  check other recent ML stacks the same way. The `python` module tops out at 3.12.1. The way round
+  both is a container (next section).
 - Keep `~/.bashrc` light: no remote sources, no `PATH` entries on slow filesystems, no conda
   auto-activation (`conda config --set auto_activate_base false`). A slow startup makes Slurm fail to
   read your environment and hold the job as `(user env retrieval failed requeued held)`;
   `scontrol release <jobid>` frees it. Check with `time bash -i -c true`.
+
+### Old glibc: build and run inside an Apptainer container
+
+`apptainer` is installed (`/usr/bin/apptainer`) and a stock Docker image brings a new glibc and Python.
+Pull the image and build the environment in one blocking `srun -p dev` (`dev` nodes reached Docker
+Hub, GitHub and PyPI):
+
+```bash
+cd $HOME/<project>
+export APPTAINER_CACHEDIR=$SCRATCH/.cache/apptainer       # disposable
+[ -f py.sif ] || apptainer pull py.sif docker://python:3.13-bookworm   # ~400 MB
+apptainer exec --env UV_CACHE_DIR=$SCRATCH/.cache/uv,UV_LINK_MODE=copy py.sif bash -c '
+  set -e; python -m venv venv; venv/bin/pip install -q uv
+  venv/bin/uv pip install --python venv/bin/python -r requirements.txt'
+```
+
+- **Use the full `python:3.x-bookworm` image, not `-slim`:** the slim one has no `git`, so any
+  `git+https://` requirement fails with `Git executable not found`.
+- The venv lives outside the image (in `$HOME` or `$GROUP_HOME`, not `$SCRATCH`) and works only
+  inside it, because it links to the container's Python. A JAX CUDA stack was 5.5 GB.
+- **Run with `apptainer exec --nv --bind $SCRATCH py.sif <cmd>`.** `--nv` brings in the GPU driver.
+  Apptainer passes most of the environment through but **drops `PYTHONPATH`** (and resets `PATH`): set
+  `APPTAINERENV_PYTHONPATH` and `APPTAINERENV_PATH` instead. A small runner script that does the
+  `cd`, these exports and the `exec apptainer ...`, with the command as its arguments, keeps job lines
+  short.
+- On a build node with no GPU, JAX prints `cuInit(0) failed: Unknown CUDA error 303` and falls back
+  to CPU. That's expected there, not a broken install.
+- Apptainer doesn't start an SSH server, but check any image that sets up remote access before using
+  it (rules above).
 
 ## Partitions and caps
 
@@ -258,13 +292,21 @@ A GPU job in `run_modes.sh` terms:
   `RTX_2080Ti`, `RTX_3090`, `TITAN_V`, `TITAN_Xp`, `V100_PCIE`; `GPU_MEM` from 6 to 141 GB; `GPU_GEN`
   of `PSC TUR VLT AMP LOV HPR`; and compute capability 6.0 to 9.0 as `GPU_CC:<n>`. Re-run it before
   relying on this list.
+- **Constraints take `|` for "any of":** `-C "GPU_SKU:A100_PCIE|GPU_SKU:A100_SXM4|GPU_SKU:H100_SXM5|GPU_SKU:H200_SXM5"`
+  picks the cards with strong float64 (A40, L40S and the RTX cards are weak at it). Quote the whole
+  constraint.
+- **Several partitions in one request:** `-p gpu,owners --requeue` starts on whichever frees first. On
+  2 December 2026 `sh_part` showed 21 of 200 `gpu` GPUs idle and 674 of 1032 `owners` GPUs idle, so
+  `owners` is often the fast route for checkpointed jobs (see the preemption note below).
 - **Compute mode is exclusive by default.** `--gpu_cmode=shared` lets several processes share a card.
 - **CUDA:** `cuda/*` modules exist (`ml spider cuda` lists the versions; load the toolchain you
   built with). The driver on the dev node was 550.163.01. A Python environment whose wheels bundle CUDA (for example
   `jax[cuda12]`, PyTorch) needs only the driver. Print `nvidia-smi -L` and the library's device
   list on the first lines of every GPU job log, so a silent CPU fallback shows up at once.
 - **Pilot on `dev` with `-G 1`** through `srun` (a small A30 MIG slice, not a full card), then size
-  the real job on `gpu`. Time per step on a MIG slice is not the time on a full GPU.
+  the real job on `gpu`. Time per step on a MIG slice is not the time on a full GPU. The slice
+  (`MIG 1g.6gb`, 6 GB) ran float64 GPU code correctly, so it's enough for a correctness
+  check.
 - **`owners` is preemptible.** Use it only if the user accepts that, with checkpoints on `$SCRATCH`
   and `--requeue`. `--qos=high_p` works only in owner partitions.
 - **Check the GPU was used.** `seff` doesn't show GPU load; sample `nvidia-smi` into the job log every
@@ -296,6 +338,12 @@ This is where `SKILL.md` and Sherlock part ways.
   (an input cache, an environment someone put there) disappear while the run still works. After more
   than ~60 idle days, check and rebuild. Do not refresh anything.
 - **Different clusters, different speeds:** size `--time` from a pilot on this cluster.
+- **Every `ssh` command prints a banner line** (`Automated tools: read and follow /etc/agents/AGENTS.md
+  ...`), plus a post-quantum key-exchange warning from newer OpenSSH clients. Filter them out of
+  output you parse; the AGENTS.md read itself is still required (rules above).
+- **Moving a project from another cluster without a deploy key:** rsync the working copy through the
+  local machine (`rsync -az --exclude .venv --exclude .git ... <other>:<dir>/ <local tmp>/`, then on
+  to `sherlock:`). Big transfers go through `sherlock-dtn` instead.
 - Node features, partition limits and the CUDA story change as nodes are added; when `sh_part` or
   `sh_node_feat` disagrees with this file, trust the cluster and fix the file.
 
