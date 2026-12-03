@@ -113,12 +113,12 @@ fight the hook on every commit.
         # Two jobs in one Python call, so there is no `env` to be missing on Windows and no
         # per-clone setup to forget: register the merge driver, then rebuild. The driver points at
         # this hook environment's own interpreter, and is rewritten on every commit, so a cache
-        # that was cleaned heals itself at the next one. Best effort: a failed `git config` is not
-        # reported, only the rebuild's exit code is. No `: ` inside the string (a YAML plain
+        # that was cleaned heals itself at the next one. A failed `git config` stops the commit
+        # (check_call) rather than leaving the driver silently missing. No `: ` inside the string (a YAML plain
         # scalar), hence `dict(...)` rather than a `{...}` literal. `chr(39)` and `chr(92)` are a single
         # quote and a backslash: the path is quoted for the shell git runs the driver in, with forward
         # slashes on Windows, and the entry itself is double-quoted so cannot hold either.
-        entry: python -c "import os, subprocess, sys; subprocess.call(['git', 'config', 'merge.graphify.name', 'graphify graph.json union merge']); subprocess.call(['git', 'config', 'merge.graphify.driver', chr(39) + sys.executable.replace(chr(92), '/') + chr(39) + ' -m graphify merge-driver %O %A %B']); sys.exit(subprocess.call(['graphify', 'update', '.', '--force'], env=dict(os.environ, PYTHONHASHSEED='0')))"
+        entry: python -c "import os, subprocess, sys; subprocess.check_call(['git', 'config', '--local', 'merge.graphify.name', 'graphify graph.json union merge']); subprocess.check_call(['git', 'config', '--local', 'merge.graphify.driver', chr(39) + sys.executable.replace(chr(92), '/') + chr(39) + ' -m graphify merge-driver %O %A %B']); sys.exit(subprocess.call(['graphify', 'update', '.', '--force'], env=dict(os.environ, PYTHONHASHSEED='0')))"
         pass_filenames: false
         always_run: true
         # Only where `default_stages` includes `pre-push`: without this the hook runs a second full
@@ -332,8 +332,9 @@ leaves your machine — and every edge is marked `EXTRACTED` (explicit in the so
 (resolved by graphify), so you can tell what was read from what was deduced.
 
 The graph is committed, and the commit checks rebuild it; the same hook registers the merge driver
-that lets two branches which both changed the graph merge cleanly, so there is nothing to set up. To
-query it, install the pinned release:
+that lets two branches which both changed the graph merge cleanly. The first hook run in a clone
+(a commit, or the runner's `run graphify-update`) registers it, so there is nothing to set up
+beforehand. To query it, install the pinned release:
 
 ```bash
 uv tool install "graphifyy==<version>"
