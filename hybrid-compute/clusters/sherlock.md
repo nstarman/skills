@@ -206,6 +206,10 @@ project directory you are authorized to use, and don't repeat recursive scans of
   tag (e.g., manylinux_2_17_x86_64)`. JAX 0.11's CUDA wheels (`jax-cuda12-pjrt`) are one example;
   check other recent ML stacks the same way. The `python` module tops out at 3.12.1. The way round
   both is a container (next section).
+- Keep `~/.bashrc` light: no remote sources, no `PATH` entries on slow filesystems, no conda
+  auto-activation (`conda config --set auto_activate_base false`). A slow startup makes Slurm fail to
+  read your environment and hold the job as `(user env retrieval failed requeued held)`;
+  `scontrol release <jobid>` frees it. Check with `time bash -i -c true`.
 
 ### Old glibc: build and run inside an Apptainer container
 
@@ -235,11 +239,6 @@ apptainer exec --env UV_CACHE_DIR=$SCRATCH/.cache/uv,UV_LINK_MODE=copy py.sif ba
   to CPU. That's expected there, not a broken install.
 - Apptainer doesn't start an SSH server, but check any image that sets up remote access before using
   it (rules above).
-
-- Keep `~/.bashrc` light: no remote sources, no `PATH` entries on slow filesystems, no conda
-  auto-activation (`conda config --set auto_activate_base false`). A slow startup makes Slurm fail to
-  read your environment and hold the job as `(user env retrieval failed requeued held)`;
-  `scontrol release <jobid>` frees it. Check with `time bash -i -c true`.
 
 ## Partitions and caps
 
