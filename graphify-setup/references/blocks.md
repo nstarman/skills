@@ -361,12 +361,13 @@ Day to day:
   git config merge.graphify.driver "\"$PY\" -m graphify merge-driver %O %A %B"
   ```
 
+- A conflict in `graph.json` from a merge or rebase before this clone's first commit means the merge
+  driver was not registered yet (the hook does it): run the three `git config` lines above, then
+  redo the merge.
 - If a rebuild is ever refused because the graph would shrink — you deleted code — use
   `GRAPHIFY_FORCE=1 git commit ...`. It usually just shrinks and says nothing.
 - If the graph ever conflicts in a merge, rebuild rather than edit it:
-  `rm graphify-out/graph.json && graphify update . && git add graphify-out/graph.json`. If the
-  conflict came from a merge or rebase before this clone's first commit, the merge driver was not
-  registered yet: run the three `git config` lines from the bullet above, then redo the merge.
+  `rm graphify-out/graph.json && graphify update . && git add graphify-out/graph.json`.
 - A changed `graph.json` in a pull request is generated output. It is one line, collapsed by
   GitHub, and is not reviewed.
 - The rebuild may rewrite the graph the first time you commit in a working environment, and the
