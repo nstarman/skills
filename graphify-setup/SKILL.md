@@ -79,25 +79,18 @@ graph you commit with the version the hook and the job will use, and check it (s
 
 **graphify's output depends on the set of files on disk, not just the tracked ones.** A graph is
 byte-identical only when rebuilt from a **fresh clone with nothing generated in it**, on the same
-platform, with the same pin. A checkout that has installed the package, run the tests or built the
-docs is not canonical. The cause is narrow, and worth settling early: the hazard is a generated file
-**inside the indexed source tree**, so `hatch-vcs` or `setuptools_scm` means you have it and a static
-version in `pyproject.toml` means you do not; a `.venv/` does not perturb the walk. Without a
-generated version file a working checkout and a fresh clone agree, and the weekly drift pull request
-is rare rather than near-weekly. With one, the cost varies and is not predictable:
-on a 700-node one a 24-line generated `_version.py` — which contributes no nodes at all — moved 310
-of 699 nodes to a different community id, while on a 591-node one the same file moved no communities
-and changed exactly one edge. Treat the mechanism as the rule and the magnitude as unknown: one
-changed edge is still drift. `.graphifyignore` cannot suppress it, a worktree is just one case of
-it, and across operating systems a few edges differ too.
+platform, Python minor version and pin. The hazard is narrow: a generated file *inside the indexed
+source tree*, such as a `hatch-vcs` or `setuptools_scm` `_version.py`, and `.graphifyignore` cannot
+suppress it. Settle early whether the package generates one. Without it a working checkout and a
+fresh clone agree and the weekly drift pull request is rare; with it the cost ranges from one edge to
+44% of community ids, and the drift pull request is most weeks. Across operating systems a few edges
+differ too, and a git worktree is not a cause. [references/reproducibility.md](references/reproducibility.md)
+has the measurements and a diagnostic; read it before step 8.
 
-[references/reproducibility.md](references/reproducibility.md), before step 8: the measurements, the
-diagnostic for a rebuild that does not match, and what it costs a repository that does generate one.
-
-Three things follow, and the runbook depends on all three:
-
-The commit hook is therefore the only place the rebuild is enforced, and a graph a few edges off is
-accepted rather than fought.
+Three consequences, all of which the runbook depends on: never gate CI on a rebuild; skip the hook in
+any job that runs every hook over every file (step 5); and expect the weekly job to normalise the
+graph to its own platform now and then (step 10). The commit hook is the only place the rebuild is
+enforced, and a graph a few edges off is accepted rather than fought.
 
 ---
 
@@ -132,28 +125,25 @@ wider scope (on one repository, ~950 extra Markdown nodes, some down a path that
 the committed graph is not reproducible, and the weekly job fires on every run.
 
 Write the scope into `.graphifyignore`, which is committed and which both `extract` and `update`
-honour (block: *graphifyignore*):
+honour (block: *graphifyignore*). **The default is an allowlist of the library source**:
 
 ```gitignore
-*.yml
-*.yaml
-*.md
-*.svg
-*.png
+/*
+!/src/
 ```
 
-`*.yml` / `*.yaml` first: for a Python library that is usually the biggest extension-level noise
-source and it is pure mapping keys, not structure. The glob beats a `.github/` entry, which misses
-the root-level files. `*.svg` matters more than `*.png`, and `--code-only` skips SVGs at step 1
-while `update` indexes them later, so their absence from the survey means nothing.
+On a monorepo add `!/packages/*/src/`. `/*` ignores every top-level entry and `!/src/` brings the
+source back, so a new top-level directory stays out until someone chooses to add it. **Tests are out**,
+and the pull request says so: graphify's "which tests cover this symbol" lookups need the tests in
+the graph, and giving that up keeps a file small that is rewritten on every code commit. The tests
+were 44% of the survey graph on one monorepo and 60% on another, and all eight repositories wired in
+the second round ended up here.
 
-The extension globs are the small cut, though. **A directory decides the file's size**,
-`.graphifyignore` takes gitignore syntax (a bare `tests/` prunes at any depth; `#` comments are
-allowed), and the test suite is usually the largest single block of nodes — 44% of the survey graph
-on one monorepo, 60% on another. [references/scope.md](references/scope.md) has the pricing recipe,
-why the test suite is a real decision rather than a default, and the per-repository exclusions worth
-checking for (`*.ipynb`, a paper's `*.tex`, vendored trees). Decide the tests deliberately and say
-which way in the pull request.
+This is a trade, not graphify's own rule: upstream advises indexing "the files you wrote" and
+excluding vendored, generated and fixture files, and never says to drop tests wholesale.
+[references/scope.md](references/scope.md) has what upstream says, how to price a candidate scope
+from the survey, and the exceptions: a research repository whose `scripts/` hold the logic, notebooks,
+a paper's `*.tex`. Depart from the default only for a stated reason, priced first.
 
 **After editing `.graphifyignore`, delete `graphify-out/` before rebuilding.** A scope change does
 not invalidate the AST cache, so `update --force` will report "No code-graph topology changes
@@ -338,9 +328,11 @@ coming from the untracked cache, an incremental rebuild, and a graph built in a 
 
 Make sure the check is not vacuous: with the graph already present and nothing changed, `update`
 does not rewrite the file at all, so byte-identity is trivially true and proves nothing. Watch for
-the `Rebuilt: N nodes, M edges` line — its absence means the file was never touched — or perturb the
-graph first and confirm the rebuild restores it byte for byte
-([references/reproducibility.md](references/reproducibility.md) has the snippet).
+the `Rebuilt: N nodes, M edges` line (its absence means the file was never touched), or perturb the
+graph first and confirm the rebuild restores its nodes and links
+([references/reproducibility.md](references/reproducibility.md) has the snippet). A rebuild that does
+write also sets `built_at_commit` to the current HEAD, so it differs from the committed graph in that
+one field even when the graph is right.
 
 ### 9. Commit the wiring and the graph
 
@@ -379,49 +371,20 @@ with the pin read out of the commit-check config and, if the graph moved, opens 
 pull request against `<default-branch>`. It must never push to the default branch: the graph is
 code-derived, but a bad rebuild is still a change nobody reviewed.
 
-**This job has two dependencies on the repository's shape, and the block as written satisfies
-neither in a protected repository. Both are invisible until its first real run — which, per step 13,
-cannot happen until after your pull request merges. Settle them now, by reading the rules rather
-than waiting to be surprised.**
+**This job depends on three things about the repository's shape, and the block as written satisfies
+none of them in a protected repository.** All are invisible until its first real run, which cannot
+happen until your pull request has merged. Settle them now by reading the rules
+([references/drift-job.md](references/drift-job.md) has the commands):
 
-1. **A token that may open a pull request.** Read it, don't guess:
-   `gh api repos/<owner>/<repo>/actions/permissions/workflow` and
-   `gh api repos/<owner>/<repo>/actions/secrets --jq '.secrets[].name'`. Three cases, and the third
-   is the common one in a library repository: `github.token` can do it (drop the app-token step);
-   the repository already has an App or PAT for bot pull requests (use it); or it does **no** bot
-   pull requests at all and there is nothing to copy. In that last case decide deliberately rather
-   than inventing something — wiring a whole fleet of repositories, create **one** organization-level
-   App or secret before the first one and have every workflow read it. Committing the app-token step
-   against secrets that do not exist yet is defensible (the weekly run fails loudly at that step,
-   which is the signal it is unconfigured), but choose it, and say so in a comment.
-   [references/app-setup.md](references/app-setup.md) has the creation, install and secrets
-   steps, and what went wrong doing them: an App owned by a personal account cannot be installed
-   on an organization, so a fleet that spans both needs two; the install page defaults to
-   **All repositories**; and `op read ... | gh secret set` creates an empty secret when `op read`
-   fails.
-2. **Commits that satisfy the default branch's rules.** Read the ruleset, which takes two calls —
-   the listing does not include the rules: `gh api repos/<owner>/<repo>/rulesets` then
-   `gh api repos/<owner>/<repo>/rulesets/<id>`. Under a `required_signatures` ruleset the
-   action pushes with plain git, so its commit is unsigned and the pull request it opens can only
-   ever be merged with an administrator override — with every required check green and an approval
-   recorded. `sign-commits: true` is the fix: it commits through the GitHub API, so GitHub signs it,
-   and it attributes the commit to the app, which also clears a
-   `require_extra_approval_for_unattributed_changes` rule. Confirm the input exists at the SHA you
-   pin, not just in the major version:
-   `gh api "repos/peter-evans/create-pull-request/contents/action.yml?ref=<sha>" --jq .content | base64 -d | grep -n sign-commits`
-   (quote the `?ref=`, or zsh eats it). Check the ruleset for anything else a bot commit would trip.
-
-   While you are in the ruleset, note which **status checks** are required: the bot's pull request
-   has to pass them too, and a check that cannot run on a bot branch blocks it for ever. A required
-   **milestone check** is one: the block's *Pick a milestone* step and `milestone:` input exist for
-   it, and should be dropped where there is none. Dependabot's own pull requests are the model: see
-   what milestone the repository gives them.
-
-Then **match the repository's commit-message convention** in the block's `commit-message` and
-`title`. Where a `commitizen` hook or `.czrc` validates messages, check what it actually accepts
-rather than assuming: one repository on `cz-conventional-gitmoji` rejected a plain `chore(graph):`
-subject and another accepted it. The action's own commit goes through the API and escapes local
-hooks, but the pull-request title becomes the squash subject.
+1. **A token that may open a pull request.** `github.token` often cannot. Either the repository
+   already has an App or PAT for bot pull requests, or it does none and you create one: one App per
+   owner, before the first repository ([references/app-setup.md](references/app-setup.md)).
+2. **Commits that satisfy the default branch's rules.** Under `required_signatures` the action's plain
+   git push is unsigned, and its pull request can only be merged with an administrator override.
+   `sign-commits: true` fixes it, and also clears an unattributed-changes rule. Note any required
+   status check the bot's branch cannot run, a **milestone check** being the usual one.
+3. **The commit-message convention**, in the block's `commit-message` and `title`. Check what a
+   `commitizen` hook actually accepts rather than assuming.
 
 **Check**: step 13, after the merge.
 
@@ -477,43 +440,22 @@ elsewhere.
 
 ### 13. Verify, by breaking it
 
-**These checks are not optional.** Wiring this profile into a repository the first time produced
-four blocking defects, and every one of them surfaced here or in CI. None was visible by reading.
+**These checks are not optional.** Wiring this profile into a repository the first time produced four
+blocking defects, and every one surfaced here or in CI. None was visible by reading. Set the
+verification clone up first, or checks 2 and 3 pass without testing anything: a `git clone` installs
+no hooks. [references/verification.md](references/verification.md) has that setup and the traps.
 
-First, set the verification clone up, or checks 2 and 3 pass without testing anything: `git clone`
-installs **no** hooks, so run the hook runner's `install` there and set `user.name`/`user.email` if
-the clone does not inherit them. Do not register the merge driver by hand: make a commit that runs
-the hook and confirm it registered itself (`git config merge.graphify.driver`), which is step 7's
-check. Check 4 needs a clone taken
-**after** step 9's amend — ideally of the pushed branch — since a step-8 clone has no graph in it.
-
-1. **A rebuild in a fresh clone is byte-identical** (step 8's check). The cheapest of these, and the
-   one that catches the most.
-2. **A commit that deletes code.** Remove a module and commit. The graph must shrink in that same
-   commit — if the hook reports "no files to check", `always_run: true` is missing from step 6. In
-   practice the rebuild writes the smaller graph without complaint, despite the flag that exists for
-   refusing to; if it ever does refuse, `GRAPHIFY_FORCE=1` is the way through.
-3. **A merge of two branches that both changed code.** Branch twice from one commit, change
-   different files, commit both, merge. There must be no conflict in `graph.json`. To see that the
-   driver is what did it, try the same merge in a clone without it registered: that one conflicts.
-   Remove it with `git config --remove-section merge.graphify`, **after** the probe commits and just
-   before the merge, because a hook that registers the driver re-registers it on every commit: unsetting only `.driver` leaves the
-   `.name` key and git then dies with "custom merge driver graphify lacks command line" instead of
-   conflicting. The probe edits go through the repository's hooks, so they must pass its linter
-   (an unannotated `def probe(): ...` failed `ANN202`), and `pre-commit install` takes no `-q`.
-4. **A fresh clone answers a question**:
-   `uvx --from graphifyy==<version> graphify query "how does X work"` with no build step first.
-5. **The repository-wide check job.** Run whatever CI job runs every hook over every file, or run
-   it locally the way CI does. It must not rebuild the graph. This is the check that passes on your
-   machine and fails in CI, so it is worth doing before the pull request rather than after. A repository
-   with no hook runner and no lint job has no such job: confirm nothing collects `graph.json`, and
-   move on.
-6. **The drift workflow**, which can only be done **after** the merge: GitHub exposes
-   `workflow_dispatch` only for workflows already on the default branch, so `gh workflow run`
-   cannot reach it from the branch. Dispatch it once it is merged. It should finish green, and
-   either open no pull request or open one that normalises a few edges to the runner's platform. It
-   may instead open one that brings the graph up to date with commits that landed after your merge
-   without the hook running; that is the job working.
+1. **A rebuild in a fresh clone is byte-identical** (step 8's check). The cheapest, and it catches
+   the most.
+2. **A commit that deletes code.** The graph must shrink in that same commit. "No files to check"
+   means `always_run: true` is missing from step 6.
+3. **A merge of two branches that both changed code.** No conflict in `graph.json`. To see that the
+   driver did it, repeat the merge in a clone without it: that one conflicts.
+4. **A fresh clone answers a question**, taken after step 9's amend:
+   `uvx --from graphifyy==<version> graphify query "how does X work"`, with no build step first.
+5. **The repository-wide check job** must not rebuild the graph. It passes on your machine and fails
+   in CI, so run it before the pull request, not after.
+6. **The drift workflow**, which can only be dispatched **after** the merge. It should finish green.
 
 Then open the pull request. Describe the five committed artefacts, not the commits.
 

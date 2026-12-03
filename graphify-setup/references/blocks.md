@@ -23,6 +23,25 @@ graphify-out/*
 more than your working copy did, because the scope `extract --code-only` used lives in an untracked
 cache.
 
+The default is an allowlist of the library source. It worked first time on a small repository (203
+nodes, all from `src/`):
+
+```gitignore
+# Index only the package source; everything outside src/ is out.
+/*
+!/src/
+```
+
+On a monorepo add `!/packages/*/src/`. Say in CONTRIBUTING and the agent rules that tests are not
+indexed, so the graph cannot say which tests cover a symbol and grep is the answer
+([scope.md](scope.md) has the reasoning, and what graphify itself advises).
+
+The blocklist form is the exception, for a repository with a stated reason to index more than `src/`.
+Lead with the extension globs, because for a Python library YAML is usually the biggest single noise
+source and it is pure mapping keys, not structure (on one repository 258 nodes from `.github/workflows`,
+58 from `mkdocs.yml`, 20 from the commit-check config), and the globs beat a `.github/` entry, which
+misses the root-level files:
+
 ```gitignore
 *.yml
 *.yaml
@@ -31,22 +50,7 @@ cache.
 *.png
 ```
 
-YAML first: for a Python library it is usually the biggest single noise source and it is pure
-mapping keys, not structure — on one repository 258 nodes from `.github/workflows`, 58 from
-`mkdocs.yml`, 20 from the commit-check config. The globs beat a `.github/` entry, which misses the
-root-level files. Add `*.tex`, `*.bib`, `*.pdf` only where there is prose or a paper.
-
-To commit the library source and nothing else, an allowlist beats a growing blocklist, and it worked
-first time on a small repository (203 nodes, all from `src/`):
-
-```gitignore
-# Index only the package source; everything outside src/ is out.
-/*
-!/src/
-```
-
-Then say in CONTRIBUTING and the agent rules that tests are not indexed, so the graph cannot say
-which tests cover a symbol and grep is the answer ([scope.md](scope.md) has the reasoning).
+Add `*.tex`, `*.bib`, `*.pdf` only where there is prose or a paper.
 
 A bare `dir/` entry prunes that directory at **any** depth, gitignore-style — on a monorepo that one
 line, not the extension list, decides the file's size. `#` comments and blank lines are allowed, so

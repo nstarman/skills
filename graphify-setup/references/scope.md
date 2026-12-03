@@ -50,6 +50,19 @@ repository: 11.60 MB as surveyed, 11.29 MB with the extension globs, 5.37 MB onc
 and 5.31 MB with `benchmarks/`, `scripts/` and `docs/` excluded as well, which is why that repository
 keeps them. Saving 0.07 MB by dropping real coverage is a bad trade, and only numbers show that.
 
+## What graphify itself advises
+
+Graphify's docs say a good graph "comes from the files you wrote, not from vendored packages, build
+output, or secrets", skip the usual dependency, build and cache folders by default, and show a
+`.graphifyignore` that excludes generated clients and a `tests/fixtures/` directory as "huge and
+repetitive". They never say to drop the test suite, and they give no size budget for a committed
+graph. Graphify's own "which tests cover this symbol" lookup, and its ranking of risky files by test
+coverage, read the tests from the graph.
+
+So **excluding tests is this profile's trade, not graphify's rule**, and it exists because the graph
+is committed: every code commit rewrites a single-line, multi-megabyte blob. The cost to name in every
+pull request is the lookups above, which then find nothing, and grep is the answer.
+
 ## Directory patterns, and the test suite
 
 `.graphifyignore` takes gitignore syntax, not just extension globs: a bare `tests/` prunes that
@@ -58,22 +71,18 @@ takes `#` comments and blank lines, so the file can explain itself.
 
 On a library of any size the extension cut is the small one and a **directory** decides the file
 size. Measured on one monorepo: the extension globs removed 570 of 8,791 nodes; `tests/` removed
-3,910 nodes and 11,353 edges — 44% of the survey graph and about half its bytes.
+3,910 nodes and 11,353 edges, 44% of the survey graph and about half its bytes. On a research
+repository the tests were 365 of 834 nodes, more than the library's own 341.
 
-**So decide the test suite deliberately, and say which way in the pull request.** It is usually the
-largest single block of nodes, and both answers are defensible: tests out, because the graph is for
-navigating the library and test fixtures crowd out its hubs; or tests in, because "what covers this
-function" is a question worth asking the graph. What is not defensible is deciding it silently and
-differently in every repository. Keep them unless the graph's hubs come out as test fixtures, or
-unless the committed file would be large: most of the fleet's committed graphs are now `src/` only
-(see the next section), and in a repository that does that, say plainly where the contributors and
-agents read it that graphify's "which tests cover this symbol" lookups find nothing, and that grep
-is the answer.
+**The default is therefore `src/` only, and tests are out.** Eight repositories were wired in the
+second round and every one ended there, after sessions had first decided it differently in different
+repositories, which is the cost of leaving it as a judgement call. Depart from the default for a stated
+reason and price it first: for example, a repository small enough that its tests add little to a
+committed file. Say which way you went, and why, in the pull request.
 
 ## An allowlist instead of a blocklist
 
-To commit the library source and nothing else, write the scope as an allowlist rather than a growing
-list of exclusions:
+The default scope is an allowlist, not a growing list of exclusions:
 
 ```gitignore
 /*

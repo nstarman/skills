@@ -42,8 +42,9 @@ Some repositories ignore all of `graphify-out/` and rebuild it with a named task
   and the workflow greps that file.
 
   Four substitutions follow in the blocks: `SKIP=graphify-update` becomes `git commit --no-verify`
-  (there are no other hooks to skip); `additional_dependencies` becomes a `uvx --from
-  graphifyy==<version>` call in the script; "runs with your other commit checks" becomes "runs if
+  (there are no other hooks to skip); `additional_dependencies` becomes a `uvx --python <minor> --from
+  graphifyy==<version>` call in the script, with the Python minor version pinned for the same reason as
+  everywhere else ("The pin" in SKILL.md); "runs with your other commit checks" becomes "runs if
   you enabled the hook"; and the agent rules' "the pin in the commit-check config" becomes the hook
   path. Two things come free: a raw git hook has no file filter, so `always_run` is moot and a
   deletion-only commit rebuilds; and there is no `SKIP` machinery to explain.
