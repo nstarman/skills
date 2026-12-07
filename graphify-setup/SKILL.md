@@ -65,7 +65,7 @@ Every place that builds the graph uses **one** `graphifyy` release with **no opt
 Without the `leiden` extra, clustering falls back to networkx Louvain, and switching between them
 "reshuffles every community", so one contributor who installed `graphifyy[leiden]` rewrites the whole
 graph on every commit. Community numbering also depends on hash ordering, so every build needs
-`PYTHONHASHSEED=0`. Pin what is current when you wire (0.9.119 at writing), not an old pin: the graph
+`PYTHONHASHSEED=0`. Pin what is current when you wire (0.9.127 at writing), not an old pin: the graph
 records what built it.
 
 **The Python version is part of the pin.** graphifyy needs Python >=3.11.5,<3.15, so the hook sets
@@ -80,8 +80,9 @@ graph you commit with the version the hook and the job will use, and check it (s
 **graphify's output depends on the set of files on disk, not just the tracked ones.** A graph is
 byte-identical only when rebuilt from a **fresh clone with nothing generated in it**, on the same
 platform, Python minor version and pin. The hazard is narrow: a generated file *inside the indexed
-source tree*, such as a `hatch-vcs` or `setuptools_scm` `_version.py`, and `.graphifyignore` cannot
-suppress it. Settle early whether the package generates one. Without it a working checkout and a
+source tree* that git does not ignore, such as a `hatch-vcs` or `setuptools_scm` `_version.py` the
+repository leaves out of its `.gitignore` (graphify skips gitignored files), and `.graphifyignore`
+cannot suppress it. Settle early whether the package generates one. Without it a working checkout and a
 fresh clone agree and the weekly drift pull request is rare; with it the cost ranges from one edge to
 44% of community ids, and the drift pull request is most weeks. Across operating systems a few edges
 differ too, and a git worktree is not a cause. [references/reproducibility.md](references/reproducibility.md)
@@ -136,12 +137,28 @@ honour (block: *graphifyignore*). **The default is an allowlist of the library s
 !/src/
 ```
 
-On a monorepo add `!/packages/*/src/`. `/*` ignores every top-level entry and `!/src/` brings the
-source back, so a new top-level directory stays out until someone chooses to add it. **Tests are out**,
+`/*` ignores every top-level entry and `!/src/` brings the source back, so a new top-level directory
+stays out until someone chooses to add it. **Tests are out**,
 and the pull request says so: graphify's "which tests cover this symbol" lookups need the tests in
 the graph, and giving that up keeps a file small that is rewritten on every code commit. The tests
 were 44% of the survey graph on one monorepo and 60% on another, and all eight repositories wired in
 the second round ended up here.
+
+**A monorepo cannot take the same form with `!/packages/*/src/` added**: that indexes nothing
+("No code files found"), because git ignores a re-include under an excluded parent, and `/*` has
+excluded `packages/`. Re-include `packages/`, exclude what is inside it, then re-include each `src/`:
+
+```gitignore
+/*
+!/packages/
+/packages/*/*
+!/packages/*/src/
+```
+
+Add `!/src/` to those four lines if the repository also has a root `src/`; the two forms combine.
+Measured on one monorepo with `packages/<dist>/src/` and no root `src/`, on graphifyy 0.9.119 and
+0.9.127: the form with `!/packages/*/src/` added printed "No code files found" on both, and the four
+lines built the graph. Check the node count after any allowlist edit.
 
 This is a trade, not graphify's own rule: upstream advises indexing "the files you wrote" and
 excluding vendored, generated and fixture files, and never says to drop tests wholesale.
@@ -341,6 +358,12 @@ graph first and confirm the rebuild restores its nodes and links
 write also sets `built_at_commit` to the current HEAD, so it differs from the committed graph in that
 one field even when the graph is right.
 
+Where the branch already carries a committed graph (a repeat of this check after step 9, or step 14),
+**leave that `graph.json` in place** in the verification clone. Deleting `graphify-out/` first makes
+the rebuild stamp the clone's HEAD, so the two files differ in that one field alone, with the same
+size, nodes and edges, and the check reports a failure that is not one. Leaving the file in place is
+also what the drift job does.
+
 ### 9. Commit the wiring and the graph
 
 The wiring and the graph have to land in **one** commit, and there is a chicken-and-egg problem
@@ -356,11 +379,17 @@ SKIP=graphify-update,check-useless-excludes git commit -m "chore: commit the gra
 git add graphify-out/graph.json && git commit --amend --no-edit
 ```
 
+Before the first commit that carries the Markdown from steps 11 and 12, run the repository's Markdown
+formatter over it: `prek run prettier --files AGENTS.md .github/CONTRIBUTING.md README.md` (the files
+you edited, with `pre-commit` in place of `prek` where that is the runner). The blocks are wrapped at
+100 columns, and a repository that runs prettier with `--prose-wrap=always` rewraps them at 80 and
+fails the commit. Stage what the formatter changed.
+
 Expect phase 1 to run the repository's whole hook set (the first run installs every hook
 environment, which took more than two minutes and outran a two-minute tool timeout: run it in the
-background), and to fail once on a repository with a formatter: the hook reformats a file you staged,
-you re-add and re-run. And expect the amend to run the repository's **whole** hook set — type
-checkers included — not just the graph hook, so allow for it taking minutes the first time while
+background), and, on a repository with a formatter you did not anticipate, to fail once: the hook
+reformats a file you staged, you re-add and re-run. And expect the amend to run the repository's
+**whole** hook set — type checkers included — not just the graph hook, so allow for it taking minutes the first time while
 environments install. The amend runs with the graph in the index, so the exclusions now match and the
 rebuild hook gets its first real test — does the hook agree with the clone-built graph? Use
 `SKIP=graphify-update` on the amend only if your checkout is built, and so cannot reproduce it.
@@ -394,7 +423,9 @@ happen until your pull request has merged. Settle them now by reading the rules
 2. **Commits that satisfy the default branch's rules.** Under `required_signatures` the action's plain
    git push is unsigned, and its pull request can only be merged with an administrator override.
    `sign-commits: true` fixes it, and also clears an unattributed-changes rule. Note any required
-   status check the bot's branch cannot run, a **milestone check** being the usual one.
+   status check the bot's branch cannot run, a **milestone check** being the usual one. The block has
+   no milestone step: add the optional one only if that check is *required* on the default branch
+   ([references/drift-job.md](references/drift-job.md)).
 3. **The commit-message convention**, in the block's `commit-message` and `title`. Check what a
    `commitizen` hook actually accepts rather than assuming.
 
@@ -418,8 +449,10 @@ Three places, in descending length (blocks: *contributor section*, *README line*
 
 Find the file first — `ls CONTRIBUTING.md .github/CONTRIBUTING.md docs/` — because `.github/` is a
 common home and GitHub treats it identically, and a repository may have **three** places contributor
-docs live (a root file, a `.github/` one, and a docs page): write the section once and have the
-others point at it. If it lives there, the README line's link needs the
+docs live (a root file, a `.github/` one, and a docs page). The root and `.github/` files are
+alternatives for the same text: write the section in the one that exists, or in the `.github/` one if
+both do, and have the other point at it. The docs page is the exception, and gets the text itself
+(last bullet below). If it lives in `.github/`, the README line's link needs the
 `.github/` path (keep the link *text* as `CONTRIBUTING.md`, so the README still reads naturally), and
 so does the agent-rules block's pointer. Match the file's own heading level, too: a CONTRIBUTING that
 uses `#` for every section will nest the block's `###` wrongly.

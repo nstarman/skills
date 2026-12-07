@@ -4,7 +4,9 @@ One section per block, in the order [SKILL.md](../SKILL.md) calls for them. Copy
 only: the reasoning is in SKILL.md, and if the two disagree, SKILL.md is wrong.
 
 The Markdown blocks are wrapped at 100 columns. A repository running `prettier --prose-wrap=always`
-rewraps them at 80 on the first commit, so run its hooks over the new Markdown before committing.
+rewraps them at 80 and fails the first commit that carries them, so run its formatter over the new
+Markdown first: `prek run prettier --files AGENTS.md .github/CONTRIBUTING.md README.md` (the files you
+edited), then stage the result.
 
 Replace `<version>`, `<default-branch>` and `<agent-guidance-file>` everywhere. Nothing here may
 carry another repository's name into the one being wired.
@@ -32,9 +34,20 @@ nodes, all from `src/`):
 !/src/
 ```
 
-On a monorepo add `!/packages/*/src/`. Say in CONTRIBUTING and the agent rules that tests are not
-indexed, so the graph cannot say which tests cover a symbol and grep is the answer
-([scope.md](scope.md) has the reasoning, and what graphify itself advises).
+A monorepo cannot just add `!/packages/*/src/`: that indexes nothing ("No code files found"), because
+git ignores a re-include under an excluded parent. For `packages/<dist>/src/` the form is four lines
+(add `!/src/` if there is a root `src/` too):
+
+```gitignore
+/*
+!/packages/
+/packages/*/*
+!/packages/*/src/
+```
+
+Say in CONTRIBUTING and the agent rules that tests are not indexed, so the graph cannot say which
+tests cover a symbol and grep is the answer ([scope.md](scope.md) has the reasoning, and what
+graphify itself advises).
 
 The blocklist form is the exception, for a repository with a stated reason to index more than `src/`.
 Lead with the extension globs, because for a Python library YAML is usually the biggest single noise
@@ -223,7 +236,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      issues: read # for the milestone lookup below; drop with that step
 
     steps:
       # Only needed where github.token cannot open a pull request. The app needs
@@ -271,21 +283,6 @@ jobs:
             echo "The committed graph has drifted from the code."
           fi
 
-      # Only where the default branch requires a milestone (a "Milestone Check" status): the bot's
-      # pull request would otherwise never be mergeable. Drop this step and the `milestone:` input
-      # where there is no such check. Uses the highest-numbered open milestone (all pages), and opens
-      # the pull request without one if there is none, which the check then blocks, so keep one
-      # open. Needs `issues: read` in the job's permissions on a private repository.
-      - name: Pick a milestone
-        id: milestone
-        if: steps.drift.outputs.drifted == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/milestones?state=open" \
-            --jq '.[].number' | sort -n | tail -1)
-          echo "number=$number" >> "$GITHUB_OUTPUT"
-
       - name: Open pull request
         if: steps.drift.outputs.drifted == 'true'
         uses: peter-evans/create-pull-request@v8
@@ -310,7 +307,35 @@ jobs:
             Generated output, one line, collapsed by GitHub. Nothing to review beyond a green build.
           branch: chore/refresh-graphify
           delete-branch: true
-          milestone: ${{ steps.milestone.outputs.number }}
+```
+
+### Optional: a milestone
+
+Add this only where the default branch **requires** a milestone: a "Milestone Check" status that is a
+*required* check in the ruleset or branch protection, not merely a workflow that exists. Where it is
+not required, leave it out; the bot's pull request merges without one.
+
+Check what milestone the repository gives its own pull requests (Dependabot's are the model) before
+trusting the pick below. "The highest-numbered open milestone" is a guess: in one repository it would choose
+`v0.1.x`, a milestone with nothing in it. Replace
+the `sort -n | tail -1` with the repository's real rule (a fixed title, the milestone with the
+earliest due date, the one Dependabot uses) if that differs.
+
+Put `issues: read` in the job's `permissions`, add this step before *Open pull request*, and add
+`milestone: ${{ steps.milestone.outputs.number }}` to that step's `with:`:
+
+```yaml
+      # Picks the highest-numbered open milestone (all pages); confirm that is the repository's rule.
+      # With none open the pull request has no milestone, and the required check blocks it.
+      - name: Pick a milestone
+        id: milestone
+        if: steps.drift.outputs.drifted == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/milestones?state=open" \
+            --jq '.[].number' | sort -n | tail -1)
+          echo "number=$number" >> "$GITHUB_OUTPUT"
 ```
 
 `peter-evans/create-pull-request` is doing real work here: it opens a pull request or updates the

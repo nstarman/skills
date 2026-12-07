@@ -12,17 +12,22 @@ single most important property of the tool for this profile, and the least obvio
 | built the same way | result |
 |---|---|
 | same OS, fresh clone, nothing generated in it | byte-identical across independent clones, warm cache or cold |
-| a checkout holding a generated `src/**/_version.py` | identical nodes and community *names*; up to 44% of community *ids* move, or none do, plus an edge or two |
+| a checkout holding a generated `src/**/_version.py` that git does not ignore | identical nodes and community *names*; up to 44% of community *ids* move, or none do, plus an edge or two |
 | different OS | a few edges differ, nothing else: 3 of 9,674 measured |
 | different Python minor version | measured once: 3.12 and 3.13 identical, 3.11 put 10 of 203 nodes in different communities |
 
 Three faults, worth keeping apart:
 
-- **The hazard is a generated file *inside the indexed source tree*** — not a built checkout in
-  general. A `.venv/`, a results file and a JAX cache added to one repository changed the graph not
+- **The hazard is a generated file *inside the indexed source tree* that git does not ignore** — not
+  a built checkout in general. graphify skips files that `.gitignore` covers: on graphifyy 0.9.119 and
+  0.9.127, eleven gitignored `_version.py` files in a monorepo left a cold rebuild byte-identical, an
+  ignored `.py` file was skipped, and the same file left unignored was indexed (and, with `_version.py`,
+  moved four community ids). Earlier measurements here of a `_version.py` moving the graph did not
+  record whether git ignored it, and they could not be reproduced with an ignored one.
+  A `.venv/`, a results file and a JAX cache added to one repository changed the graph not
   at all; a generated `src/<pkg>/_version.py` is what moves it. So the question to answer per
   repository is narrow: **does this package generate a version file?** `hatch-vcs` or
-  `setuptools_scm` means yes; a static `version = "..."` in `pyproject.toml` means no, and then a
+  `setuptools_scm` means yes, unless the repository gitignores the file; a static `version = "..."` in `pyproject.toml` means no, and then a
   working checkout and a fresh clone agree and the weekly drift pull request is rare rather than
   near-weekly. That difference is big enough to change whether the profile is worth wiring.
   Measured on a 700-node repository, adding a 24-line `_version.py` — which that repository
@@ -46,20 +51,25 @@ Three faults, worth keeping apart:
   Linux — nothing added, nothing reclassified. The committed graph carries the flavour of whichever
   platform last built it; the difference runs both ways.
 
-The diagnostic, when a rebuild does not match and you need to know why:
+The diagnostic, when a rebuild does not match and you need to know why, lists the source files git
+neither tracks nor ignores, which are the ones graphify indexes without anyone having committed them:
 
 ```bash
-git status --porcelain --ignored -uall | grep '^!!' \
-  | grep -Ev '^!! \.(venv|nox)/|^!! graphify-out/' | grep -E '\.pyi?$'
+git ls-files --others --exclude-standard -- '*.py' '*.pyi' | grep -Ev '^(\.venv|\.nox)/'
 ```
 
-Those exclusions are not optional: without them a `uv` project prints thousands of lines from
-`.venv/` and the handful of files that matter are nowhere near the top. What is left — typically
-`src/**/_version.py`, one per distribution on a monorepo, plus generated `.pyi` stubs — is the reason
-your rebuild will not match CI's.
+Do not look at the ignored files (`git status --ignored`, the `!!` lines) for this: graphify skips
+those, so a gitignored `_version.py` is not the reason your rebuild differs from CI's. What is left
+here — typically `src/**/_version.py` where the repository does not gitignore it, one per
+distribution on a monorepo, plus generated `.pyi` stubs — is. Where the list is empty and the rebuild
+still differs, the cause is something else: step 8's other checks (scope, cache, incremental build).
+One trap: `git status --porcelain -- 'packages/*/src'` prints nothing for files under `src/`, because a
+wildcard pathspec does not match the files beneath the directory it names (seen on git 2.54), so use the
+`ls-files` form or a plain `grep` over the whole status.
 
-**What this costs, said plainly.** Every package that generates a version file — anything on
-hatch-vcs or setuptools_scm, which is most of them — has this the moment someone installs it. So a
+**What this costs, said plainly.** Every package that generates a version file git does not ignore —
+anything on hatch-vcs or setuptools_scm that leaves it out of `.gitignore` — has this the moment
+someone installs it. So a
 contributor with a working environment rebuilds a different graph, their hook rewrites it, and they
 commit that; the weekly job then normalises it back. In such a repository the drift pull request is
 **not occasional, it is most weeks**. It is one line, generated, collapsed by GitHub and union-merged,
@@ -119,6 +129,10 @@ other = [k for k in a if k not in ('nodes', 'links') and a[k] != b.get(k)]
 print('PASS' if same else 'FAIL', '- other fields that differ:', other)
 PY
 ```
+
+Leave the committed `graph.json` in place in that clone. Where `graph.json` is absent, the rebuild also
+stamps the clone's HEAD into `built_at_commit`, so two such builds from different commits differ in
+that field alone, which is a false failure of the byte-identity check.
 
 **Expect `PASS - other fields that differ: ['built_at_commit']`.** Compare nodes and links, not bytes:
 a rebuild that actually writes sets `built_at_commit` to the current HEAD, and a committed graph was
