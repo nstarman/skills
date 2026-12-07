@@ -272,8 +272,10 @@ A GPU job in `run_modes.sh` terms:
 
 **Fair share** (check live values; sites retune them): priority is job age, requested resources,
 partition, and fair share, which is the one that differs between users. Fair share is lowered by
-recent **CPU and GPU hours** and decays over time (half-life **unconfirmed**; check with
-`scontrol show config | grep ^Priority`). The "screen, then expand" rule in `SKILL.md` matters more
+recent **CPU and GPU hours** and decays with a 7-day half-life. At the time of writing the weights
+were Partition 2,000,000, JobSize and QOS 10,000,000, FairShare 500,000 and Age 500,000. So the partition
+you pick moves priority far more than your usage does: in one check the `gpu` partition term was
+20,000 against 100 on `owners`. Shares are per group account, so check `sshare` at the account level too. The "screen, then expand" rule in `SKILL.md` matters more
 here than on a CPU cluster.
 
 ## Monitoring

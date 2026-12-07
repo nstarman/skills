@@ -1,6 +1,6 @@
 ---
 name: hybrid-compute
-description: Split a research project between a local machine and a Slurm cluster, with code and results kept in sync through a private git repo. Light work (editing, plotting, quick checks) stays local; heavy compute runs as Slurm jobs. Covers the daily loop, what goes through git versus rsync, submitting and watching jobs, fair-share priority, and squashing accumulated result commits. Per-cluster profiles in `clusters/`: MIT Engaging (ORCD, orcd-login) and MIT subMIT (submit.mit.edu, the submit and tier3 partitions, /work/submit, /ceph/submit) and Stanford Sherlock (login.sherlock.stanford.edu, the gpu partition, Duo). Use when the user mentions Engaging, ORCD, subMIT, Sherlock, SRCC, GPUs on a cluster, sbatch/squeue over ssh, a cluster login node, queue priority or fair share, moving runs to a cluster, syncing results back, or a project that already has this setup (a cluster clone, a deploy key, slurm/ scripts).
+description: Split a research project between a local machine and a Slurm cluster, with code and results kept in sync through a private git repo. Light work (editing, plotting, quick checks) stays local; heavy compute runs as Slurm jobs. Covers the daily loop, what goes through git versus rsync, submitting and watching jobs, fair-share priority, choosing which cluster runs each batch from live fair share and idle hardware, and squashing accumulated result commits. Per-cluster profiles in `clusters/`: MIT Engaging (ORCD, orcd-login) and MIT subMIT (submit.mit.edu, the submit and tier3 partitions, /work/submit, /ceph/submit) and Stanford Sherlock (login.sherlock.stanford.edu, the gpu partition, Duo). Use when the user mentions Engaging, ORCD, subMIT, Sherlock, SRCC, GPUs on a cluster, sbatch/squeue over ssh, a cluster login node, queue priority or fair share, moving runs to a cluster, syncing results back, or a project that already has this setup (a cluster clone, a deploy key, slurm/ scripts).
 ---
 
 # Local ↔ cluster hybrid compute, synced through a private git repo
@@ -247,6 +247,56 @@ matters runs first. Holding doesn't restore priority; only not running does. Pre
 partition for anything that fits — tiny jobs backfill easily. LevelFS reaches 1 after usage decays by
 a factor of 1/LevelFS, which takes about `half-life × log2(1/LevelFS)` with no new runs; tell the user
 roughly how long that is.
+
+## Choosing a cluster for each batch
+
+When the project has accounts on more than one cluster, pick the cluster per batch, not once per
+project. The goal is the shortest time until the answer, while spending the share that is least used.
+Decide in this order.
+
+**1. Hard fit, from the profiles.** Drop any cluster that can't run the job: the hardware (GPU model
+and memory, CPU instruction set), wall-time and per-user caps, the software stack (glibc,
+containers, drivers), and where the input data lives. A kernel that only ran in an emulator or
+interpret mode hasn't been tested on that hardware. Run a short pilot there before sending a batch.
+
+**2. Live fair share on each remaining cluster.** Check every time you choose. The numbers change
+daily, and the profiles only record what they were:
+
+```bash
+sshare -l -A <account> -u $USER -o Account,User,LevelFS,FairShare   # account AND user level
+scontrol show config | grep -E '^Priority(Weight|DecayHalfLife|Flags)'
+sinfo -p <partition> -o '%P %a %D %T %C %G'                         # idle nodes, CPUs, GPUs
+sbatch --test-only <script>                                         # estimated start, nothing submitted
+```
+
+- Look at **LevelFS at both levels**. A shared account that is over its share drags down every member,
+  even a user who has run nothing lately. A personal LevelFS above 1 doesn't help when the account
+  is at 0.03.
+- **Compare the weights, not the raw priorities.** On one cluster the partition or job-size term
+  can outweigh fair share several times over. There, the partition you pick matters more than your
+  usage. On another, fair share is nearly the only term that differs between users.
+- **Idle resources beat priority.** Low priority hardly matters on a partition with idle nodes,
+  because backfill starts short, accurately limited jobs at once. High priority doesn't help on a
+  partition with hundreds of jobs pending for 30 GPUs.
+- `sbatch --test-only` gives the scheduler's own start estimate. It is a lower bound when the queue is
+  busy, but it ranks the clusters well.
+
+**3. Spend the least-used share.** When two clusters fit equally, send the batch to the one with the
+higher LevelFS (and recovery time in mind: about `half-life × log2(1/LevelFS)`). Let the low cluster
+recover. Checkpointed jobs can also go to preemptible or owner partitions (`--requeue`), which use
+idle hardware and often bill less or nothing against the main share. Check the profile for this.
+
+**4. Split by job type.** GPU batches go where GPUs are idle and the share is healthy. Long CPU sweeps
+go where CPU share is high. Quick checks go to whichever short-test or dev partition starts at once.
+Different stages of one study can run on different clusters.
+
+**5. One copy of each job.** When work moves, cancel its pending twin on the old cluster before or
+right after submitting the new one. Don't keep both "to see which starts first": the one that runs
+second is wasted share. Record in the notes file where each job runs (cluster and job ID), and sync
+the code to the target first (the daily loop's verify step). Each cluster's clone can lag the others.
+
+Tell the user which cluster you chose and why, in one line with the numbers (e.g. "Sherlock: account
+LevelFS 0.9, 33 GPUs idle; Engaging user LevelFS 0.03, about 5 weeks to recover").
 
 ## Monitoring
 
