@@ -90,8 +90,11 @@ The default scope is an allowlist, not a growing list of exclusions:
 ```
 
 `/*` ignores every top-level entry and `!/src/` brings the source back, so a new top-level directory
-stays out until someone chooses to add it. Comments and blank lines are allowed; use them to say what
-is left out and why, and give the reason, not node counts, which go stale at the next commit.
+stays out until someone chooses to add it. A monorepo needs four lines for `packages/*/src/`, not a
+third line: git ignores a re-include under an excluded parent, so `!/packages/*/src/` alone indexes
+nothing. The form is in SKILL.md step 2 and the *graphifyignore* block.
+
+Comments and blank lines are allowed; use them to say what is left out and why, and give the reason, not node counts, which go stale at the next commit.
 
 Price it from the survey first, as above. Two things the simulation gets wrong:
 

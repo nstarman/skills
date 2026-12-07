@@ -51,9 +51,10 @@ gh api "repos/peter-evans/create-pull-request/contents/action.yml?ref=<sha>" --j
 
 Check the ruleset for anything else a bot commit would trip. Note which **status checks** are
 required: the bot's pull request has to pass them too, and a check that cannot run on a bot branch
-blocks it for ever. A required **milestone check** is one: the block's *Pick a milestone* step and
-`milestone:` input exist for it, and should be dropped where there is none. Dependabot's own pull
-requests are the model: see what milestone the repository gives them.
+blocks it for ever. A required **milestone check** is one, and only then does the block's optional *milestone* step
+apply; where the check is absent or not required, leave that step out. Dependabot's own pull
+requests are the model: see what milestone the repository gives them, and do not trust "the
+highest-numbered open milestone" until it matches (it would pick an empty `v0.1.x` in one repository).
 
 ## 3. The commit-message convention
 

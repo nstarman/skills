@@ -15,6 +15,23 @@ none of them was visible by reading.
 - Check 4 needs a clone taken **after** step 9's amend, ideally of the pushed branch, since a step-8
   clone has no graph in it and fails with an alarming and meaningless "graph file not found".
 
+## Which platform to verify on
+
+The hook rebuilds only on Linux, so checks 1 to 3 have to run on Linux (a machine, a VM, or a container
+in which you clone the repository rather than mounting it from the host). On macOS or Windows:
+
+- **Check 1** still shows the build is reproducible on that platform, which catches a scope still
+  coming from the cache and an incremental rebuild. It does not show that the committed graph is the
+  Linux form.
+- **Checks 2 and 3** pass for the wrong reason. The hook skips, so the deletion commit leaves the graph
+  unchanged and the two merged branches never touched `graph.json`, so nothing conflicts with or
+  without the driver. What to confirm on such a platform is the skip itself: `prek run -v
+  graphify-update` prints "skipped on this platform", leaves `graph.json` alone, and still registers
+  the merge driver (`git config merge.graphify.driver`).
+- **Check 4** runs anywhere.
+- **Check 6** is where a graph built off Linux gets replaced: dispatch the drift workflow right after
+  the merge and merge the pull request it opens.
+
 ## One fresh clone per check
 
 Each check changes the clone: a deletion commit rewrites the graph, a merge leaves a merge commit, a
@@ -57,6 +74,7 @@ hook runner and no lint job has no such job: confirm nothing collects `graph.jso
 
 GitHub exposes `workflow_dispatch` only for workflows already on the default branch, so `gh workflow
 run` cannot reach it from your branch. Dispatch it once it is merged. It should finish green, and
-either open no pull request or open one that normalises a few edges to the runner's platform. It may
-instead open one that brings the graph up to date with commits that landed after your merge without
-the hook running; that is the job working.
+either open no pull request or, if the committed graph was built off Linux, open one that replaces it
+with the Linux build. Merge that one. It may
+also open one that brings the graph up to date with commits that landed after your merge on a
+platform where the hook does not rebuild; that is the job working.

@@ -4,7 +4,9 @@ One section per block, in the order [SKILL.md](../SKILL.md) calls for them. Copy
 only: the reasoning is in SKILL.md, and if the two disagree, SKILL.md is wrong.
 
 The Markdown blocks are wrapped at 100 columns. A repository running `prettier --prose-wrap=always`
-rewraps them at 80 on the first commit, so run its hooks over the new Markdown before committing.
+rewraps them at 80 and fails the first commit that carries them, so run its formatter over the new
+Markdown first: `prek run prettier --files AGENTS.md .github/CONTRIBUTING.md README.md` (the files you
+edited), then stage the result.
 
 Replace `<version>`, `<default-branch>` and `<agent-guidance-file>` everywhere. Nothing here may
 carry another repository's name into the one being wired.
@@ -32,9 +34,20 @@ nodes, all from `src/`):
 !/src/
 ```
 
-On a monorepo add `!/packages/*/src/`. Say in CONTRIBUTING and the agent rules that tests are not
-indexed, so the graph cannot say which tests cover a symbol and grep is the answer
-([scope.md](scope.md) has the reasoning, and what graphify itself advises).
+A monorepo cannot just add `!/packages/*/src/`: that indexes nothing ("No code files found"), because
+git ignores a re-include under an excluded parent. For `packages/<dist>/src/` the form is four lines
+(add `!/src/` if there is a root `src/` too):
+
+```gitignore
+/*
+!/packages/
+/packages/*/*
+!/packages/*/src/
+```
+
+Say in CONTRIBUTING and the agent rules that tests are not indexed, so the graph cannot say which
+tests cover a symbol and grep is the answer ([scope.md](scope.md) has the reasoning, and what
+graphify itself advises).
 
 The blocklist form is the exception, for a repository with a stated reason to index more than `src/`.
 Lead with the extension globs, because for a Python library YAML is usually the biggest single noise
@@ -93,6 +106,8 @@ below are the common ones; check the repository's own config for others that mat
         exclude: ^graphify-out/graph\.json$
 ```
 
+If a hook already has an `exclude:`, merge the graph into its pattern (`^(notebooks|AUTHORS\.rst|graphify-out/graph\.json)$`) rather than adding a second `exclude:` key: YAML keeps whichever key comes last and silently drops the other.
+
 Check the spell checker before adding that last exclusion: whether it reads the graph depends on how
 the repository configures it, and if it already skips JSON there is nothing to exclude.
 
@@ -131,15 +146,20 @@ fight the hook on every commit.
         # repository's own 3.11 floor can be the wrong choice. Build the committed graph with it.
         language_version: python3.12
         additional_dependencies: ["graphifyy==<version>"]
-        # Two jobs in one Python call, so there is no `env` to be missing on Windows and no
-        # per-clone setup to forget: register the merge driver, then rebuild. The driver points at
+        # Three jobs in one Python call, so there is no `env` to be missing on Windows and no
+        # per-clone setup to forget: register the merge driver, rebuild only on Linux, rebuild.
+        # graphify does not build the same graph on every operating system (on one repository a
+        # Linux build had one edge fewer and 467 of 3,715 nodes in other communities than a macOS
+        # one), so the committed graph is Linux's, and a commit on macOS or Windows leaves it alone
+        # for the weekly Linux job to refresh. `sys.platform == 'linux'` is true on WSL too. The skip
+        # message shows only with `prek run -v`; `sys.exit(print(...))` exits 0. The driver points at
         # this hook environment's own interpreter, and is rewritten on every commit, so a cache
         # that was cleaned heals itself at the next one. A failed `git config` stops the commit
         # (check_call) rather than leaving the driver silently missing. No `: ` inside the string (a YAML plain
-        # scalar), hence `dict(...)` rather than a `{...}` literal. `chr(39)` and `chr(92)` are a single
+        # scalar, so the skip message has none either), hence `dict(...)` rather than a `{...}` literal. `chr(39)` and `chr(92)` are a single
         # quote and a backslash: the path is quoted for the shell git runs the driver in, with forward
         # slashes on Windows, and the entry itself is double-quoted so cannot hold either.
-        entry: python -c "import os, subprocess, sys; subprocess.check_call(['git', 'config', '--local', 'merge.graphify.name', 'graphify graph.json union merge']); subprocess.check_call(['git', 'config', '--local', 'merge.graphify.driver', chr(39) + sys.executable.replace(chr(92), '/') + chr(39) + ' -m graphify merge-driver %O %A %B']); sys.exit(subprocess.call(['graphify', 'update', '.', '--force'], env=dict(os.environ, PYTHONHASHSEED='0')))"
+        entry: python -c "import os, subprocess, sys; subprocess.check_call(['git', 'config', '--local', 'merge.graphify.name', 'graphify graph.json union merge']); subprocess.check_call(['git', 'config', '--local', 'merge.graphify.driver', chr(39) + sys.executable.replace(chr(92), '/') + chr(39) + ' -m graphify merge-driver %O %A %B']); sys.platform == 'linux' or sys.exit(print('skipped on this platform; the committed graph is built on Linux only')); sys.exit(subprocess.call(['graphify', 'update', '.', '--force'], env=dict(os.environ, PYTHONHASHSEED='0')))"
         pass_filenames: false
         always_run: true
         # Only where `default_stages` includes `pre-push`: without this the hook runs a second full
@@ -156,8 +176,8 @@ ci:
 ```
 
 Exclude this hook from any job that runs every hook over every file — `SKIP=graphify-update`, or
-that job's own skip list. Such a job rebuilds the graph and fails for anyone whose platform differs
-from the one that built the committed copy.
+that job's own skip list. On Linux such a job rebuilds the graph, and fails whenever the committed
+copy is behind the code, which is routine now that commits on other platforms do not rebuild it.
 
 Check the pin's `Requires-Python` against the repository's floor before wiring: a repository whose
 minimum Python is above graphifyy's ceiling has no valid `language_version`, and that is worth
@@ -179,6 +199,10 @@ only home: the workflow below reads the version back out of this file. `prettier
 
 The entry uses Python rather than `env PYTHONHASHSEED=0 …` because `env` is not on `PATH` on
 Windows, and a pre-commit hook has no environment-variable field.
+
+A repository that would rather have every platform rebuild (and accept the weekly pull request that
+follows each non-Linux commit) deletes the `sys.platform == 'linux' or …` clause; read
+[reproducibility.md](reproducibility.md#which-platform-writes-the-graph) first.
 
 ## drift workflow
 
@@ -203,10 +227,11 @@ name: Refresh code graph
 # because someone committed with SKIP=graphify-update. Never pushes to the default branch: the
 # graph is code-derived, but a bad rebuild is still a change nobody reviewed.
 #
-# This runs on Linux, and the graph is not byte-reproducible across platforms: the same source and
-# pin give a few fewer __init__.py re-export edges here than on macOS. So a run after a commit from
-# another platform opens a pull request that only normalises those edges. That is the job working,
-# not a bug; merging it makes the committed graph this runner's flavour until the next such commit.
+# This runs on Linux, and the committed graph is the Linux build: graphify does not build the same
+# graph on every operating system, and two writers on different platforms would rewrite each
+# other's graph every week. The commit hook rebuilds only on Linux, so a commit made on macOS or
+# Windows can leave the graph behind the code; the pull request this job opens brings it up to
+# date. That is the job working, and a graph that already matches opens nothing.
 
 on:
   workflow_dispatch:
@@ -223,7 +248,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      issues: read # for the milestone lookup below; drop with that step
 
     steps:
       # Only needed where github.token cannot open a pull request. The app needs
@@ -259,7 +283,9 @@ jobs:
 
       # A rebuild on one platform is byte-for-byte reproducible — .graphifyignore pins what is
       # indexed, PYTHONHASHSEED=0 pins community numbering, and update leaves graph.json untouched
-      # when nothing changed — so a plain diff is a true drift check.
+      # when nothing changed — so a plain diff is a true drift check. It is only a true check
+      # because the committed graph is also built on Linux; one built elsewhere differs from this
+      # rebuild even when the code has not moved, and opens one pull request to replace it.
       - name: Check for drift
         id: drift
         run: |
@@ -270,21 +296,6 @@ jobs:
             echo "drifted=true" >> "$GITHUB_OUTPUT"
             echo "The committed graph has drifted from the code."
           fi
-
-      # Only where the default branch requires a milestone (a "Milestone Check" status): the bot's
-      # pull request would otherwise never be mergeable. Drop this step and the `milestone:` input
-      # where there is no such check. Uses the highest-numbered open milestone (all pages), and opens
-      # the pull request without one if there is none, which the check then blocks, so keep one
-      # open. Needs `issues: read` in the job's permissions on a private repository.
-      - name: Pick a milestone
-        id: milestone
-        if: steps.drift.outputs.drifted == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/milestones?state=open" \
-            --jq '.[].number' | sort -n | tail -1)
-          echo "number=$number" >> "$GITHUB_OUTPUT"
 
       - name: Open pull request
         if: steps.drift.outputs.drifted == 'true'
@@ -303,14 +314,42 @@ jobs:
           commit-message: "chore(graph): refresh the committed code graph"
           title: "chore(graph): refresh the committed code graph"
           body: |
-            Rebuild of `graphify-out/graph.json`. Either the committed graph drifted from the code,
-            or it was last built on a different operating system — graphify extracts a few edges
-            differently per platform, so a rebuild here moves the graph to this runner's flavour.
+            Rebuild of `graphify-out/graph.json` on Linux. Either code changed in a commit made where
+            the commit hook does not rebuild (macOS or Windows), or the committed graph was built
+            on another operating system, and graphify does not build the same graph on every one.
 
             Generated output, one line, collapsed by GitHub. Nothing to review beyond a green build.
           branch: chore/refresh-graphify
           delete-branch: true
-          milestone: ${{ steps.milestone.outputs.number }}
+```
+
+### Optional: a milestone
+
+Add this only where the default branch **requires** a milestone: a "Milestone Check" status that is a
+*required* check in the ruleset or branch protection, not merely a workflow that exists. Where it is
+not required, leave it out; the bot's pull request merges without one.
+
+Check what milestone the repository gives its own pull requests (Dependabot's are the model) before
+trusting the pick below. "The highest-numbered open milestone" is a guess: in one repository it would choose
+`v0.1.x`, a milestone with nothing in it. Replace
+the `sort -n | tail -1` with the repository's real rule (a fixed title, the milestone with the
+earliest due date, the one Dependabot uses) if that differs.
+
+Put `issues: read` in the job's `permissions`, add this step before *Open pull request*, and add
+`milestone: ${{ steps.milestone.outputs.number }}` to that step's `with:`:
+
+```yaml
+      # Picks the highest-numbered open milestone (all pages); confirm that is the repository's rule.
+      # With none open the pull request has no milestone, and the required check blocks it.
+      - name: Pick a milestone
+        id: milestone
+        if: steps.drift.outputs.drifted == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/milestones?state=open" \
+            --jq '.[].number' | sort -n | tail -1)
+          echo "number=$number" >> "$GITHUB_OUTPUT"
 ```
 
 `peter-evans/create-pull-request` is doing real work here: it opens a pull request or updates the
@@ -348,6 +387,12 @@ Querying it is cheaper and more accurate than grepping. The rules:
 - After changing code, refresh it: `PYTHONHASHSEED=0 graphify update . --force` — tree-sitter
   only, no model call, no network. `--force` keeps your rebuild equal to the one the commit hook
   and CI produce; without it the rebuild is incremental and drifts.
+- The committed graph is built on **Linux**. On Linux, the commit hook refreshes it and you commit the
+  result. On macOS or Windows the hook does not rebuild, and a rebuild you run is for querying only:
+  graphify builds a slightly different graph there, so committing it would be rewritten by the
+  weekly Linux job. Run `git restore graphify-out/graph.json` before you stage, and do not stage it.
+  The committed graph then lags code that changed since the last Linux build; the weekly job brings
+  it up to date.
 - Ignore `built_at_commit` in the graph, and `GRAPH_REPORT.md`'s "built from commit … compare to
   check if the graph is stale". `update` leaves that field alone when nothing changed and sets it to the
   current HEAD whenever it rebuilds, so it names whichever commit last rebuilt the graph and is not a
@@ -356,10 +401,10 @@ Querying it is cheaper and more accurate than grepping. The rules:
   the hook does: `uvx --from graphifyy==<version> graphify ...`.
 - `graphify-out/graph.json` is generated. Do not read it directly, do not review it in a diff, and
   do not hand-resolve a conflict in it: rebuild it instead.
-- A rebuild that rewrites the graph in this checkout is **expected** if the package has been
-  installed or the tests have been run here: graphify's output depends on which files are on disk,
-  and a generated `_version.py` is enough to move community numbering. Stage it and commit; it is
-  not a bug and not a reason to skip the hook.
+- On Linux, a rebuild that rewrites the graph in this checkout is **expected** if the package has
+  been installed or the tests have been run here, where git does not ignore a generated
+  `_version.py`: graphify's output depends on which files are on disk. Stage it and commit; it is not
+  a bug and not a reason to skip the hook.
 - Skip the graph only when the task is about the graph tooling itself being stale or wrong, or when
   asked to. An uncommitted or just-rebuilt graph file is normal and is not a reason to skip it.
 ```
@@ -377,8 +422,11 @@ grepping, and you can too. Extraction is local tree-sitter parsing — no model 
 leaves your machine — and every edge is marked `EXTRACTED` (explicit in the source) or `INFERRED`
 (resolved by graphify), so you can tell what was read from what was deduced.
 
-The graph is committed, and the commit checks rebuild it; the same hook registers the merge driver
-that lets two branches which both changed the graph merge cleanly. The first hook run in a clone
+The graph is committed, and the commit checks rebuild it **on Linux**; the same hook registers the
+merge driver that lets two branches which both changed the graph merge cleanly. On macOS and Windows
+the hook leaves the graph alone, because graphify builds a slightly different graph on each
+operating system and the weekly job, which runs on Linux, would rewrite it back. So the committed
+graph is current to the last Linux build, and the weekly job catches up what was committed elsewhere. The first hook run in a clone
 (a commit, or the runner's `run graphify-update`) registers it, so there is nothing to set up
 beforehand. To query it, install the pinned release:
 
@@ -396,8 +444,10 @@ graphify path "<A>" "<B>"                     # how two things connect
 
 Day to day:
 
-- The rebuild runs with your other commit checks. Like a formatter, it rebuilds and stops the
-  commit; `git add graphify-out/graph.json` and commit again.
+- On Linux the rebuild runs with your other commit checks. Like a formatter, it rebuilds and stops
+  the commit; `git add graphify-out/graph.json` and commit again. On macOS and Windows it does
+  nothing. If you rebuild there to query current code, run `git restore graphify-out/graph.json`
+  before you commit, so your platform's form of the graph does not land.
 - Commit without rebuilding: `SKIP=graphify-update git commit ...`. A clone that only ever commits
   that way never registers the merge driver; register it by hand:
 
@@ -417,10 +467,10 @@ Day to day:
   git add graphify-out/graph.json` (POSIX shell).
 - A changed `graph.json` in a pull request is generated output. It is one line, collapsed by
   GitHub, and is not reviewed.
-- The rebuild may rewrite the graph the first time you commit in a working environment, and the
-  weekly job may rewrite it back. That is expected: graphify's output depends on which files are on
-  disk, so a built checkout and a fresh clone disagree about community numbering even though the
-  symbols are identical.
+- On Linux, the rebuild may rewrite the graph the first time you commit in a working environment.
+  That is expected where git does not ignore a generated `_version.py`: graphify's output depends
+  on which files are on disk, so a built checkout and a fresh clone disagree about community
+  numbering even though the symbols are identical.
 ````
 
 ## README line
@@ -458,7 +508,7 @@ This skill is read once, by whoever wires the repository; the repository is read
 | A rebuild refuses because the graph would shrink (rare; it generally just shrinks) | `GRAPHIFY_FORCE=1 git commit ...` |
 | The graph conflicts on merge anyway | Rebuild rather than hand-edit: `rm graphify-out/graph.json && graphify update . --force && git add graphify-out/graph.json` |
 | An automated commit runs where graphify is not installed | Install it in that job, or set `SKIP=graphify-update` for those commits |
-| The graph has fallen behind the code | `PYTHONHASHSEED=0 uvx --from graphifyy==<version> graphify update . --force`, then commit it |
+| The graph has fallen behind the code | On Linux: `PYTHONHASHSEED=0 uvx --from graphifyy==<version> graphify update . --force`, then commit it. Elsewhere, run the *Refresh code graph* workflow and merge its pull request |
 
 Never resolve a graph conflict by picking a side: the file is generated, so the answer is always to
 rebuild it from the merged code. A union merge also leaves the graph slightly fat — a few more
