@@ -106,6 +106,8 @@ below are the common ones; check the repository's own config for others that mat
         exclude: ^graphify-out/graph\.json$
 ```
 
+If a hook already has an `exclude:`, merge the graph into its pattern (`^(notebooks|AUTHORS\.rst|graphify-out/graph\.json)$`) rather than adding a second `exclude:` key: YAML keeps whichever key comes last and silently drops the other.
+
 Check the spell checker before adding that last exclusion: whether it reads the graph depends on how
 the repository configures it, and if it already skips JSON there is nothing to exclude.
 

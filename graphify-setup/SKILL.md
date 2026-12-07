@@ -224,7 +224,8 @@ hooks will fight it, and they must be dealt with **before** the first commit:
 no trailing space byte-identical.
 
 Exclude `graphify-out/graph.json` from each hook that would touch it, or raise the size limit.
-Block: *commit-check exclusions*.
+Block: *commit-check exclusions*. Where a hook already has an `exclude:`, merge the graph into its
+pattern rather than adding a second key, which YAML resolves to whichever comes last.
 
 Two more hooks are common in a cookiecutter repository and worth expecting:
 **`check-useless-excludes`**, which fails while an `exclude:` matches no file — so your new
