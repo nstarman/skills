@@ -127,6 +127,8 @@ your jobs run at once: big-memory jobs run a few at a time.
 `PriorityDecayHalfLife` is 7 days, and within one partition the partition term is the same for
 everyone, so fair share is the main factor that differs between users — job size and age add only a
 little. Billing is per allocated CPU × elapsed time (`scontrol show partition <p> | grep TRES`).
+The general allocation is one large shared account, so its account-level LevelFS can be low even when
+yours is not. Check both levels with `sshare -l -A <account> -u $USER`.
 
 ## Site-specific breakage
 
