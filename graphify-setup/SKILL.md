@@ -31,8 +31,8 @@ the committed graph is built, or you commit one the hook immediately rewrites.
 |---|---|---|
 | 1 | `.gitignore`, `.gitattributes` | tracks `graphify-out/graph.json` and nothing else from that folder, and marks it generated |
 | 2 | `.graphifyignore` | fixes what is indexed, so every rebuild anywhere produces the same graph |
-| 3 | the repository's commit-check config | rebuilds the graph when code changes, pinned to one release |
-| 4 | `.github/workflows/graphify.yml` | weekly: opens a pull request if the graph drifted |
+| 3 | the repository's commit-check config | rebuilds the graph when code changes, on Linux only, pinned to one release |
+| 4 | `.github/workflows/graphify.yml` | weekly, on Linux: opens a pull request if the graph drifted, which catches commits made where the hook does not rebuild |
 | 5 | `<agent-guidance-file>`, `CONTRIBUTING.md`, `README.md`, docs | tells agents and humans the graph is there |
 
 Five committed artefacts, plus one that **cannot** be committed: the merge driver, a per-clone
@@ -84,14 +84,23 @@ source tree* that git does not ignore, such as a `hatch-vcs` or `setuptools_scm`
 repository leaves out of its `.gitignore` (graphify skips gitignored files), and `.graphifyignore`
 cannot suppress it. Settle early whether the package generates one. Without it a working checkout and a
 fresh clone agree and the weekly drift pull request is rare; with it the cost ranges from one edge to
-44% of community ids, and the drift pull request is most weeks. Across operating systems a few edges
-differ too, and a git worktree is not a cause. [references/reproducibility.md](references/reproducibility.md)
-has the measurements and a diagnostic; read it before step 8.
+44% of community ids, and the drift pull request is most weeks. **Across operating systems it is not
+reproducible either**: the same source and pin gave one edge fewer and 467 of 3,715 nodes in a
+different community on Linux than on macOS. A git worktree is not a cause.
+[references/reproducibility.md](references/reproducibility.md) has the measurements and a diagnostic;
+read it before step 8.
 
-Three consequences, all of which the runbook depends on: never gate CI on a rebuild; skip the hook in
-any job that runs every hook over every file (step 5); and expect the weekly job to normalise the
-graph to its own platform now and then (step 10). The commit hook is the only place the rebuild is
-enforced, and a graph a few edges off is accepted rather than fought.
+**So the committed graph is built on one platform, Linux, and only there.** Two writers on different
+platforms undo each other: a commit on a Mac rewrites the graph into the macOS form, and the weekly
+Linux job opens a pull request that rewrites it back, every week. The commit hook therefore rebuilds
+only on Linux (step 6), and the weekly job, which runs on Linux, catches up the commits made
+elsewhere (step 10). The cost is that the committed graph is current to the last Linux build, not
+necessarily to the last commit; [references/reproducibility.md](references/reproducibility.md) weighs
+the alternatives.
+
+Three more consequences, all of which the runbook depends on: never gate CI on a rebuild; skip the
+hook in any job that runs every hook over every file (step 5); and build the graph you commit on
+Linux (step 8).
 
 ---
 
@@ -247,7 +256,9 @@ and fails on another platform.
 Add the hook to the repository's committed commit-check configuration (block: *rebuild hook*). It
 is a `local` hook pinned to `<version>`, with `pass_filenames: false`, `always_run: true`, and
 `graphify update . --force` as its command (run inside the `python -c` entry, which first registers the
-merge driver: step 7).
+merge driver: step 7). The entry rebuilds only where `sys.platform` is `linux`; on macOS and Windows
+it registers the driver, prints that it skipped, and passes, so a commit there leaves the graph alone.
+WSL and dev containers count as Linux. This is deliberate: see the platform section above.
 
 Check `default_stages` in that file first. Where it includes `pre-push`, this hook inherits it and
 runs a second full rebuild on every push — one that can only report what the commit hook already
@@ -310,7 +321,8 @@ manual `git config`.
 
 ### 8. Build the graph you will commit
 
-Now that the scope and the hook exist, build the real graph **with the command the hook runs**:
+Now that the scope and the hook exist, build the real graph **on Linux, with the command the hook
+runs**:
 
 ```bash
 PYTHONHASHSEED=0 graphify update . --force
@@ -318,6 +330,13 @@ PYTHONHASHSEED=0 graphify update . --force
 
 Run it on the hook's Python, not the installed tool's:
 `PYTHONHASHSEED=0 uvx --python <language_version> --from graphifyy==<version> graphify update . --force`.
+
+**On Linux**, because the committed graph must not be the macOS or Windows form. From a Mac, build it
+in a Linux container or VM: clone the repository *inside* it rather than building on a folder shared
+from the host, then copy `graph.json` out. Without one, commit the graph you built on your own
+machine as a stand-in, say so in the pull request, and dispatch the drift workflow straight after the
+merge (check 6): its pull request replaces the stand-in with the Linux build, and from then on only
+Linux writes the file. The rest of this step is unchanged.
 
 **From a fresh clone with nothing generated in it** — see the reproducibility section above. Your
 own checkout almost certainly does not qualify: installing the package writes `_version.py`, and
@@ -407,7 +426,9 @@ the default branch are the same — so there is nothing to redo after merging.
 Add `.github/workflows/graphify.yml` (block: *drift workflow*). Weekly and on demand, it rebuilds
 with the pin read out of the commit-check config and, if the graph moved, opens or updates **one**
 pull request against `<default-branch>`. It must never push to the default branch: the graph is
-code-derived, but a bad rebuild is still a change nobody reviewed.
+code-derived, but a bad rebuild is still a change nobody reviewed. It runs on Linux, the one platform
+that writes the committed graph, so it is also what brings the graph up to date after commits made on
+macOS or Windows, where the hook does not rebuild.
 
 **This job depends on three things about the repository's shape, and the block as written satisfies
 none of them in a protected repository.** All are invisible until its first real run, which cannot
@@ -495,6 +516,10 @@ blocking defects, and every one surfaced here or in CI. None was visible by read
 verification clone up first, or checks 2 and 3 pass without testing anything: a `git clone` installs
 no hooks. [references/verification.md](references/verification.md) has that setup and the traps.
 
+Checks 1 to 3 need the hook to rebuild, so run them **on Linux**. On another platform the hook skips
+and they pass without testing anything; [references/verification.md](references/verification.md) says
+what to expect there instead.
+
 1. **A rebuild in a fresh clone is byte-identical** (step 8's check). The cheapest, and it catches
    the most.
 2. **A commit that deletes code.** The graph must shrink in that same commit. "No files to check"
@@ -505,20 +530,23 @@ no hooks. [references/verification.md](references/verification.md) has that setu
    `uvx --from graphifyy==<version> graphify query "how does X work"`, with no build step first.
 5. **The repository-wide check job** must not rebuild the graph. It passes on your machine and fails
    in CI, so run it before the pull request, not after.
-6. **The drift workflow**, which can only be dispatched **after** the merge. It should finish green.
+6. **The drift workflow**, which can only be dispatched **after** the merge. It should finish green,
+   and open a pull request only if the committed graph was not built on Linux or code has changed
+   since (the stand-in case in step 8).
 
 Then open the pull request. Describe the five committed artefacts, not the commits.
 
 ### 14. Keep the graph current if the branch moves
 
 If the default branch moves while you are working, the rebase leaves the committed graph stale, and
-the drift job would catch it a week later. Not optional even when the incoming commits look like
+the drift job would catch it a week later. Without a Linux machine for the rebuild, leave it to the
+drift job rather than committing the macOS or Windows form. Not optional even when the incoming commits look like
 dependency bumps: five of them moved one graph from 697 nodes to 699, because `pyproject.toml` is
 indexed.
 
 ```bash
 git rebase origin/main
-# rebuild in a fresh clone of the rebased branch (step 8) and copy graph.json in
+# rebuild on Linux in a fresh clone of the rebased branch (step 8) and copy graph.json in
 git add graphify-out/graph.json && git commit --amend --no-edit
 git push --force-with-lease
 ```
