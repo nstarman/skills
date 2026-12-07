@@ -54,7 +54,7 @@ required: the bot's pull request has to pass them too, and a check that cannot r
 blocks it for ever. A required **milestone check** is one, and only then does the block's optional *milestone* step
 apply; where the check is absent or not required, leave that step out. Dependabot's own pull
 requests are the model: see what milestone the repository gives them, and do not trust "the
-highest-numbered open milestone" until it matches (it would pick an empty `v0.1.x` in one repository).
+highest-numbered open milestone" until it matches (it would pick an empty `v0.1.x` in one repository). Where `.x` maintenance milestones exist it picks one of those; `blocks.md` has the replacement.
 
 ## 3. The commit-message convention
 

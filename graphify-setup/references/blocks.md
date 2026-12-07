@@ -335,6 +335,19 @@ trusting the pick below. "The highest-numbered open milestone" is a guess: in on
 the `sort -n | tail -1` with the repository's real rule (a fixed title, the milestone with the
 earliest due date, the one Dependabot uses) if that differs.
 
+Where the repository keeps `.x` maintenance milestones for release branches, the highest-numbered pick chooses one of those (coordinax: `v0.24.x`, not the next release `v0.25.0`).
+Replace the pipeline with the lowest open milestone named like an exact version, which is the next
+release:
+
+```bash
+number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/milestones?state=open" \
+  --jq '.[] | select(.title | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) | "\(.title) \(.number)"' \
+  | sort -V | head -1 | cut -d' ' -f2)
+```
+
+Run it against the real repository before committing it, and adjust the title pattern to the
+repository's naming.
+
 Put `issues: read` in the job's `permissions`, add this step before *Open pull request*, and add
 `milestone: ${{ steps.milestone.outputs.number }}` to that step's `with:`:
 
@@ -441,6 +454,10 @@ graphify query "how are <things> converted"   # a scoped subgraph for a question
 graphify explain "<SomeClass>"                # one symbol and its neighbours
 graphify path "<A>" "<B>"                     # how two things connect
 ```
+
+`path` follows edge direction, so a pair that connects one way reports "No directed path found" the
+other. Put `--undirected` **after** the two names to ignore direction; before them it is read as a
+node name.
 
 Day to day:
 
