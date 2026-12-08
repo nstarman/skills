@@ -9,7 +9,12 @@ none of them was visible by reading.
 `git clone` installs **no** hooks, so without this, checks 2 and 3 pass without testing anything.
 
 - Run the hook runner's `install` in the clone, and set `user.name` / `user.email` if the clone does
-  not inherit them.
+  not inherit them. A clone also inherits the global signing config, and where that signs through an
+  agent (1Password, say) the test commits fail with a signing error that looks like a hook fault:
+  `git config commit.gpgsign false` in the clone only.
+- To check a commit-message convention by hand, the commitizen executable is `cz` (`uvx --from
+  commitizen cz check ...`), not `commitizen`; a harness that reads any failure as "rejected" will
+  report every subject rejected.
 - Do not register the merge driver by hand. Make a commit that runs the hook and confirm it
   registered itself (`git config merge.graphify.driver`), which is step 7's check.
 - Check 4 needs a clone taken **after** step 9's amend, ideally of the pushed branch, since a step-8
