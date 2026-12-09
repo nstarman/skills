@@ -79,28 +79,20 @@ graph you commit with the version the hook and the job will use, and check it (s
 
 **graphify's output depends on the set of files on disk, not just the tracked ones.** A graph is
 byte-identical only when rebuilt from a **fresh clone with nothing generated in it**, on the same
-platform, Python minor version and pin. The hazard is narrow: a generated file *inside the indexed
-source tree* that git does not ignore, such as a `hatch-vcs` or `setuptools_scm` `_version.py` the
-repository leaves out of its `.gitignore` (graphify skips gitignored files), and `.graphifyignore`
-cannot suppress it. Settle early whether the package generates one. Without it a working checkout and a
-fresh clone agree and the weekly drift pull request is rare; with it the cost ranges from one edge to
-44% of community ids, and the drift pull request is most weeks. **Across operating systems it is not
-reproducible either**: the same source and pin gave one edge fewer and 467 of 3,715 nodes in a
-different community on Linux than on macOS. A git worktree is not a cause.
-[references/reproducibility.md](references/reproducibility.md) has the measurements and a diagnostic;
-read it before step 8.
+platform, Python minor version and pin. The hazard is a generated file *inside the indexed source tree*
+that git does not ignore, such as a `hatch-vcs` or `setuptools_scm` `_version.py` the repository leaves
+out of its `.gitignore`; `.graphifyignore` cannot suppress it. Settle early whether the package
+generates one: with it the cost ranges from one edge to 44% of community ids and the drift pull request
+is most weeks. **Across operating systems it is not reproducible either**: the same source and pin gave
+one edge fewer and 467 of 3,715 nodes in a different community on Linux than on macOS. A git worktree
+is not a cause. [references/reproducibility.md](references/reproducibility.md) has the measurements and
+a diagnostic; read it before step 8.
 
 **So the committed graph is built on one platform, Linux, and only there.** Two writers on different
-platforms undo each other: a commit on a Mac rewrites the graph into the macOS form, and the weekly
-Linux job opens a pull request that rewrites it back, every week. The commit hook therefore rebuilds
-only on Linux (step 6), and the weekly job, which runs on Linux, catches up the commits made
-elsewhere (step 10). The cost is that the committed graph is current to the last Linux build, not
-necessarily to the last commit; [references/reproducibility.md](references/reproducibility.md) weighs
-the alternatives.
-
-Three more consequences, all of which the runbook depends on: never gate CI on a rebuild; skip the
-hook in any job that runs every hook over every file (step 5); and build the graph you commit on
-Linux (step 8).
+platforms undo each other every week. The commit hook rebuilds only on Linux (step 6) and the weekly
+Linux job catches up commits made elsewhere (step 10), so the committed graph is current to the last
+Linux build, not necessarily the last commit. Also: never gate CI on a rebuild, and skip the hook in
+any job that runs every hook over every file (step 5).
 
 ---
 
@@ -153,21 +145,10 @@ the graph, and giving that up keeps a file small that is rewritten on every code
 were 44% of the survey graph on one monorepo and 60% on another, and all eight repositories wired in
 the second round ended up here.
 
-**A monorepo cannot take the same form with `!/packages/*/src/` added**: that indexes nothing
-("No code files found"), because git ignores a re-include under an excluded parent, and `/*` has
-excluded `packages/`. Re-include `packages/`, exclude what is inside it, then re-include each `src/`:
-
-```gitignore
-/*
-!/packages/
-/packages/*/*
-!/packages/*/src/
-```
-
-Add `!/src/` to those four lines if the repository also has a root `src/`; the two forms combine.
-Measured on one monorepo with `packages/<dist>/src/` and no root `src/`, on graphifyy 0.9.119 and
-0.9.127: the form with `!/packages/*/src/` added printed "No code files found" on both, and the four
-lines built the graph. Check the node count after any allowlist edit.
+**A monorepo needs four lines, not the three-line form with `!/packages/*/src/` added**, which
+indexes nothing: git ignores a re-include under an excluded parent. The form is in
+[references/scope.md](references/scope.md) and the *graphifyignore* block; check the node count after
+any allowlist edit.
 
 This is a trade, not graphify's own rule: upstream advises indexing "the files you wrote" and
 excluding vendored, generated and fixture files, and never says to drop tests wholesale.
@@ -266,31 +247,11 @@ runs a second full rebuild on every push — one that can only report what the c
 enforced, and that fails the push with nothing to fix in place. Pin it with `stages: [pre-commit]`,
 which is probably what the repository already does for `no-commit-to-branch`.
 
-`always_run: true` and `--force` are both load-bearing:
-
-- **Without `always_run`, a commit that only deletes files does not rebuild the graph.** The runner
-  passes only files that exist, so a deletion-only commit reports "no files to check" and skips,
-  leaving the deleted code in the graph. `pass_filenames: false` does not help. The cost is one
-  no-op rebuild on commits touching no code (~13s on a 5,000-node repository), and it makes any
-  `exclude:` here inert.
-- **Without `--force` the rebuild is incremental, and incremental drifts from full** — 5 stale nodes
-  and 877 reclustered, measured. The committed graph then accumulates cruft and the weekly job,
-  which does a full rebuild on a bare checkout, fires every week on a healthy repository.
-
-Four more notes, since this is where the runbook leaves upstream's page:
-
-- **The hook is committed, not installed per clone.** Upstream offers `graphify hook install` and a
-  hand-written `.git/hooks/pre-commit`. Both are per clone, so they are missed by exactly the
-  contributor who most needs them — and `graphify hook install` rebuilds *after* the commit, which
-  leaves the refreshed graph uncommitted and is wrong when the graph is tracked.
-- **Upstream's "skip when only the graph is staged" guard is gone**, deliberately: `always_run`
-  overrides it. A second commit after staging the graph re-runs the rebuild, finds nothing to
-  change and passes.
-- **The entry is a `python -c` call, not `env PYTHONHASHSEED=0 …`**, because `env` is not on `PATH`
-  on Windows. The same call registers the merge driver (step 7), so neither needs a per-clone step.
-- **The hook does not stage the result.** Like a formatter, it rebuilds and fails; you
-  `git add graphify-out/graph.json` and commit again. Say this in CONTRIBUTING (step 12) or every
-  contributor meets it as a mystery.
+`always_run: true` and `--force` are both load-bearing (a deletion-only commit does not rebuild without
+the first, and the weekly job fires every week without the second). The hook is committed rather than
+installed per clone, does not stage its result, and its entry is a `python -c` call; say in CONTRIBUTING
+(step 12) that you `git add graphify-out/graph.json` and commit again.
+[references/build-and-commit.md](references/build-and-commit.md) has the reasons.
 
 **Check**: step 13 exercises this. Nothing to check yet — there is no committed graph.
 
@@ -309,12 +270,10 @@ git config merge.graphify.name "graphify graph.json union merge"
 git config merge.graphify.driver "\"$PY\" -m graphify merge-driver %O %A %B"
 ```
 
-Those three lines are the manual form, for a clone that has never run the hook (a contributor who
-commits only with `SKIP=graphify-update`, a clone that merges or rebases before its first commit, or
-a CI job that merges). They point at the interpreter rather than the `graphify` script, so merges also
-work in GUI git clients, where `PATH` is not the shell's. The hook's version points at the hook
-environment's interpreter and is rewritten on every commit, so a cleaned cache heals at the next
-one; a merge made before that fails with a "not found" error, and the manual form fixes it.
+Those three lines are the manual form, for a clone that has never run the hook. They point at the
+interpreter rather than the `graphify` script, so merges also work in GUI git clients. The hook's
+version is rewritten on every commit, so a cleaned cache heals at the next one; a merge made before
+that fails with a "not found" error, and the manual form fixes it.
 
 **Check**: after one commit with the hook, `git config merge.graphify.driver` prints a path inside
 the hook runner's cache, and a merge of two branches that both changed the graph (step 13) needs no
@@ -332,57 +291,25 @@ PYTHONHASHSEED=0 graphify update . --force
 Run it on the hook's Python, not the installed tool's:
 `PYTHONHASHSEED=0 uvx --python <language_version> --from graphifyy==<version> graphify update . --force`.
 
-**On Linux**, because the committed graph must not be the macOS or Windows form. From a Mac, build it
-in a Linux container or VM: clone the repository *inside* it rather than building on a folder shared
-from the host, then copy `graph.json` out. Without one, commit the graph you built on your own
-machine as a stand-in, say so in the pull request, and dispatch the drift workflow straight after the
-merge (check 6): its pull request replaces the stand-in with the Linux build, and from then on only
-Linux writes the file. The rest of this step is unchanged.
-
-**From a fresh clone with nothing generated in it** — see the reproducibility section above. Your
-own checkout almost certainly does not qualify: installing the package writes `_version.py`, and
-that alone moves nearly half the nodes to different community ids. So:
+**On Linux**, because the committed graph must not be the macOS or Windows form, and **from a fresh
+clone with nothing generated in it**: your own checkout almost certainly holds a generated
+`_version.py`, which moves the graph. From a Mac, build in a Linux container or VM; without one,
+commit the graph you built as a stand-in, say so in the pull request, and dispatch the drift workflow
+after the merge (check 6).
 
 ```bash
-git clone --no-hardlinks <repo> /tmp/graph-build
+git clone --no-hardlinks <repo> /tmp/graph-build   # outside the repository tree
 cd /tmp/graph-build && git checkout <branch>
 PYTHONHASHSEED=0 graphify update . --force
 cp graphify-out/graph.json <your working tree>/graphify-out/graph.json
 ```
 
-`--no-hardlinks` because cloning a local path shares the object store by default. The path is an
-example, not an instruction: the clone must live **outside the repository tree** — anything inside it
-changes the graph you are building — and outside any directory the repository's own rules claim, so
-check its `AGENTS.md` before using `/tmp` or a repo-relative `scratch/`. **Commit the fresh-clone
-flavour**, not your checkout's: a plain checkout is what CI and the drift job reproduce, and
-committing the built-tree flavour makes the drift job fire on every run.
-
-Use `update`, not `extract` plus `cluster-only`: the two disagree, by about 90 nodes on a
-5,000-node repository (because `extract` deduplicates and `update` does not) and with a fifth of
-the nodes in a different community. Commit the wrong one and the first contributor's first commit
-rewrites a fifth of the graph for nothing. And don't reach for `--no-label`: it leaves communities
-named literally `Community 0`, so `graphify explain "AbstractQuantity"` reports
-`Community: Community 213` where the `update` path reports `Community: AbstractQuantity`.
-
-**Check, and do not skip this one**: clone fresh into another directory, check out this branch, and
-run the same command. The two `graph.json` files must be byte-identical — which catches a scope still
-coming from the untracked cache, an incremental rebuild, and a graph built in a dirty tree. Compare
-**clone against clone**: a worktree build differs from a clone build in the single field
-`built_at_commit`, which `cmp` reports as a difference and which looks like a fault but is not.
-
-Make sure the check is not vacuous: with the graph already present and nothing changed, `update`
-does not rewrite the file at all, so byte-identity is trivially true and proves nothing. Watch for
-the `Rebuilt: N nodes, M edges` line (its absence means the file was never touched), or perturb the
-graph first and confirm the rebuild restores its nodes and links
-([references/reproducibility.md](references/reproducibility.md) has the snippet). A rebuild that does
-write also sets `built_at_commit` to the current HEAD, so it differs from the committed graph in that
-one field even when the graph is right.
-
-Where the branch already carries a committed graph (a repeat of this check after step 9, or step 14),
-**leave that `graph.json` in place** in the verification clone. Deleting `graphify-out/` first makes
-the rebuild stamp the clone's HEAD, so the two files differ in that one field alone, with the same
-size, nodes and edges, and the check reports a failure that is not one. Leaving the file in place is
-also what the drift job does.
+Use `update`, not `extract` plus `cluster-only` (a fifth of the nodes land in different communities),
+and not `--no-label`. **Check, and do not skip this one**: rebuild in a second fresh clone; the two
+`graph.json` files must be byte-identical, compared **clone against clone**, and the rebuild must
+print `Rebuilt:` or the check proved nothing. Where the branch already carries a graph, leave that
+`graph.json` in the clone. [references/build-and-commit.md](references/build-and-commit.md) says why
+for each.
 
 ### 9. Commit the wiring and the graph
 
@@ -399,24 +326,11 @@ SKIP=graphify-update,check-useless-excludes git commit -m "chore: commit the gra
 git add graphify-out/graph.json && git commit --amend --no-edit
 ```
 
-Before the first commit that carries the Markdown from steps 11 and 12, run the repository's Markdown
-formatter over it: `prek run prettier --files AGENTS.md .github/CONTRIBUTING.md README.md` (the files
-you edited, with `pre-commit` in place of `prek` where that is the runner). The blocks are wrapped at
-100 columns, and a repository that runs prettier with `--prose-wrap=always` rewraps them at 80 and
-fails the commit. Stage what the formatter changed.
-
-Expect phase 1 to run the repository's whole hook set (the first run installs every hook
-environment, which took more than two minutes and outran a two-minute tool timeout: run it in the
-background), and, on a repository with a formatter you did not anticipate, to fail once: the hook
-reformats a file you staged, you re-add and re-run. And expect the amend to run the repository's
-**whole** hook set — type checkers included — not just the graph hook, so allow for it taking minutes the first time while
-environments install. The amend runs with the graph in the index, so the exclusions now match and the
-rebuild hook gets its first real test — does the hook agree with the clone-built graph? Use
-`SKIP=graphify-update` on the amend only if your checkout is built, and so cannot reproduce it.
-A later message-only amend after you have run the tests is the same case: do message edits first.
-`uv run` (the hook runner, `pytest`) recreates the generated version file on every call, so delete it
-as the **last** step before the amend, after anything that runs through `uv run`.
-`--no-verify` is not the answer: it skips the rebuild hook too, which is the one you want to run.
+Before the first commit, run the repository's Markdown formatter over the Markdown from steps 11
+and 12, or the commit fails on rewrapping. Expect both commits to run the repository's **whole** hook
+set (minutes the first time, so run them in the background), and delete the generated version file as
+the last step before the amend. `--no-verify` is not the answer: it skips the rebuild hook, which is
+the one you want. [references/build-and-commit.md](references/build-and-commit.md) has the details.
 
 **Check**: a fresh clone of the branch has `graphify-out/graph.json` and nothing else under
 `graphify-out/`. A squash merge later does not touch the blob — the object on the branch tip and on
