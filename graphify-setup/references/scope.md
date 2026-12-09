@@ -90,9 +90,24 @@ The default scope is an allowlist, not a growing list of exclusions:
 ```
 
 `/*` ignores every top-level entry and `!/src/` brings the source back, so a new top-level directory
-stays out until someone chooses to add it. A monorepo needs four lines for `packages/*/src/`, not a
-third line: git ignores a re-include under an excluded parent, so `!/packages/*/src/` alone indexes
-nothing. The form is in SKILL.md step 2 and the *graphifyignore* block.
+stays out until someone chooses to add it.
+
+**A monorepo cannot take the same form with `!/packages/*/src/` added**: that indexes nothing ("No
+code files found"), because git ignores a re-include under an excluded parent, and `/*` has excluded
+`packages/`. Re-include `packages/`, exclude what is inside it, then re-include each `src/`:
+
+```gitignore
+/*
+!/packages/
+/packages/*/*
+!/packages/*/src/
+```
+
+Add `!/src/` to those four lines if the repository also has a root `src/`; the two forms combine.
+Measured on one monorepo with `packages/<dist>/src/` and no root `src/`, on graphifyy 0.9.119 and
+0.9.127: the form with `!/packages/*/src/` added printed "No code files found" on both, and the four
+lines built the graph. Check the node count after any allowlist edit. The *graphifyignore* block has
+the same form.
 
 Comments and blank lines are allowed; use them to say what is left out and why, and give the reason, not node counts, which go stale at the next commit.
 

@@ -25,7 +25,7 @@ Three faults, worth keeping apart:
   moved four community ids). Earlier measurements here of a `_version.py` moving the graph did not
   record whether git ignored it, and they could not be reproduced with an ignored one.
   A `.venv/`, a results file and a JAX cache added to one repository changed the graph not
-  at all; a generated `src/<pkg>/_version.py` is what moves it. So the question to answer per
+  at all; a generated `src/<pkg>/_version.py` that git does not ignore is what moves it. So the question to answer per
   repository is narrow: **does this package generate a version file?** `hatch-vcs` or
   `setuptools_scm` means yes, unless the repository gitignores the file; a static `version = "..."` in `pyproject.toml` means no, and then a
   working checkout and a fresh clone agree and the weekly drift pull request is rare rather than
@@ -52,7 +52,7 @@ Three faults, worth keeping apart:
   second (graphifyy 0.9.127, galax, a graph built on macOS against the Linux runner's rebuild) 467 of
   3,715 nodes changed community or community name, for example community 11 to 16. A one-edge
   difference is the likely cause of the renumbering, because clustering is sensitive to its input;
-  that was not tested. Python versions built identically. The committed graph carries the flavour of
+  that was not tested. Both sides used the same Python minor version. The committed graph carries the flavour of
   whichever platform last built it, so two platforms writing it undo each other.
   [Which platform writes the graph](#which-platform-writes-the-graph) is the consequence for the runbook.
 
