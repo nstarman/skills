@@ -3,7 +3,8 @@
     python scripts/bump_refs.py [--dry-run]
 
 An entry is tag-pinned when its ref is a tag of its repository; branch-tracking entries are left
-alone. Prints "name: old -> new" per bump (nothing when everything is current). A ref never moves
+alone. An entry for a skill in a monorepo has a `tagPrefix` (`package/`): it moves to the newest
+published release of that package, not to the repository's latest release, which may be another package's. Prints "name: old -> new" per bump (nothing when everything is current). A ref never moves
 to an older version. Exit 1 if any entry could not be checked (the others are still bumped).
 """
 
@@ -30,9 +31,20 @@ def is_tag(repo: str, ref: str) -> bool:
     return bool(r.stdout.strip())
 
 
-def latest_release(repo: str) -> str:
+def latest_release(repo: str, prefix: str | None = None) -> str:
+    """The repository's latest release tag; with a prefix, the newest published (not draft, not
+    pre-release) release whose tag starts with it."""
     try:
-        return json.loads(skillreg.github(f"repos/{repo}/releases/latest"))["tag_name"]
+        if not prefix:
+            return json.loads(skillreg.github(f"repos/{repo}/releases/latest"))["tag_name"]
+        releases = json.loads(skillreg.github(f"repos/{repo}/releases?per_page=100"))
+        tags = [r["tag_name"] for r in releases
+                if r["tag_name"].startswith(prefix) and not r.get("draft") and not r.get("prerelease")]
+        if not tags:
+            raise SkillError(f"no published release of {repo} has a tag starting with {prefix!r}")
+        return max(tags, key=lambda t: version_key(t) or ())
+    except SkillError:
+        raise
     except Exception as e:  # noqa: BLE001 — any failure is reported per entry
         raise SkillError(f"cannot read the latest release of {repo} ({e})") from None
 
@@ -61,7 +73,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         try:
             if not repo or not ref or not is_tag(repo, ref):
                 continue
-            latest = latest_release(repo)
+            latest = latest_release(repo, src.get("tagPrefix"))
         except SkillError as e:
             print(f"{name}: {e}" if not str(e).startswith(f"{name}:") else e, file=sys.stderr)
             failed = True

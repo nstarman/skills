@@ -41,7 +41,10 @@ A top-level folder with a `SKILL.md` is a local skill; nothing else is (`.claude
    }
    ```
    `ref` is a branch (the skill tracks it) or a tag (a versioned skill; the weekly bump job keeps it
-   current). Register only skills meant for others, not a repository's internal tooling.
+   current). A skill in a monorepo whose packages are released as `<package>/vYYYY.MM.DD` (figpress) adds
+   `"tagPrefix": "<package>/"` to `source`: the bump job then moves it to the newest published release of
+   that package, not to the repository's latest release, which may be another package's; `ref` must start
+   with the prefix. Register only skills meant for others, not a repository's internal tooling.
 2. `python scripts/build_index.py --remote` (checks the skill's `SKILL.md` at `repo`/`path`/`ref`),
    commit, open a pull request.
 
