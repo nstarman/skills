@@ -20,28 +20,28 @@
       "description": "Builds an interactive webapp for a scientific paper with figpress-apps: exports the paper's arrays, ports the per-interaction science to tested JavaScript, composes linked views, and publishes a static site plus a single archivable HTML file that also runs in notebooks.",
       "source": {
         "source": "git-subdir",
-        "url": "nstarman/figpress-apps",
-        "path": "skills/figpress-apps",
-        "ref": "v2026.11.01"
+        "url": "nstarman/figpress",
+        "path": "packages/figpress-apps/skills/figpress-apps",
+        "ref": "figpress-apps/v2026.12.10"
       },
       "skills": [
         "./"
       ],
-      "homepage": "https://github.com/nstarman/figpress-apps/tree/v2026.11.01/skills/figpress-apps"
+      "homepage": "https://github.com/nstarman/figpress/tree/figpress-apps/v2026.12.10/packages/figpress-apps/skills/figpress-apps"
     },
     {
       "name": "figpress-apps-upgrade",
       "description": "Moves a figpress-apps webapp to a newer figpress-apps version by applying the changelog's migration notes in order, then rebuilds and re-checks that the app still reproduces the paper's numbers.",
       "source": {
         "source": "git-subdir",
-        "url": "nstarman/figpress-apps",
-        "path": "skills/figpress-apps-upgrade",
-        "ref": "v2026.11.01"
+        "url": "nstarman/figpress",
+        "path": "packages/figpress-apps/skills/figpress-apps-upgrade",
+        "ref": "figpress-apps/v2026.12.10"
       },
       "skills": [
         "./"
       ],
-      "homepage": "https://github.com/nstarman/figpress-apps/tree/v2026.11.01/skills/figpress-apps-upgrade"
+      "homepage": "https://github.com/nstarman/figpress/tree/figpress-apps/v2026.12.10/packages/figpress-apps/skills/figpress-apps-upgrade"
     },
     {
       "name": "graphify-setup",

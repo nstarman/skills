@@ -248,8 +248,8 @@ def validate_offline(root: Path) -> tuple[list[str], list[str], list[Skill]]:
             errors.append(f"{label}: name {name!r} must equal the file name")
         if not isinstance(desc, str) or not desc.strip():
             errors.append(f"{label}: description must be a non-empty string")
-        if not isinstance(src, dict) or set(src) != {"repo", "path", "ref"}:
-            errors.append(f"{label}: source must have exactly the keys repo, path, ref")
+        if not isinstance(src, dict) or not {"repo", "path", "ref"} <= set(src) <= {"repo", "path", "ref", "tagPrefix"}:
+            errors.append(f"{label}: source must have exactly the keys repo, path, ref (and optionally tagPrefix)")
             continue
         if not isinstance(src["repo"], str) or not REPO_RE.match(src["repo"]):
             errors.append(f"{label}: source.repo must be owner/repo")
@@ -258,6 +258,13 @@ def validate_offline(root: Path) -> tuple[list[str], list[str], list[Skill]]:
             errors.append(f"{label}: source.path must be a relative folder without .. or a leading /")
         if not isinstance(src["ref"], str) or not src["ref"].strip():
             errors.append(f"{label}: source.ref must be a non-empty tag or branch")
+        prefix = src.get("tagPrefix")
+        if "tagPrefix" in src:
+            # A skill in a monorepo is released as `<package>/v…`; tagPrefix names the package's tags.
+            if not isinstance(prefix, str) or not prefix.strip():
+                errors.append(f"{label}: source.tagPrefix must be a non-empty string such as 'package/'")
+            elif isinstance(src["ref"], str) and not src["ref"].startswith(prefix) and not src["ref"] == "main":
+                errors.append(f"{label}: source.ref {src['ref']!r} must start with the tagPrefix {prefix!r}")
         skills.append(Skill(name, desc if isinstance(desc, str) else "", "external",
                             str(src["repo"]), str(path), str(src["ref"])))
 

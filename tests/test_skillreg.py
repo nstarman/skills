@@ -81,6 +81,22 @@ class SkillregTest(unittest.TestCase):
         self.repo.external("gamma", entry={"name": "gamma", "description": "d", "source": {"repo": "o/r", "path": "p"}})
         self.assert_error(r"^registry/gamma\.json: source .*exactly")
 
+    def test_registry_tag_prefix(self):
+        # a skill in a monorepo pins a tag of its own package, `<package>/v…`, and says so with tagPrefix
+        self.repo.external("beta", entry={"name": "beta", "description": "d", "source": {
+            "repo": "o/r", "path": "packages/beta/skills/beta", "ref": "beta/v2026.12.10", "tagPrefix": "beta/"}})
+        errors, _, _ = self.validate()
+        self.assertEqual([e for e in errors if "registry/beta" in e], [])
+        self.repo.external("gamma", entry={"name": "gamma", "description": "d", "source": {
+            "repo": "o/r", "path": "p", "ref": "gamma/v1", "tagPrefix": 5}})
+        self.assert_error(r"^registry/gamma\.json: source\.tagPrefix")
+        self.repo.external("delta", entry={"name": "delta", "description": "d", "source": {
+            "repo": "o/r", "path": "p", "ref": "v1", "tagPrefix": "delta/"}})
+        self.assert_error(r"^registry/delta\.json: source\.ref .*tagPrefix")
+        self.repo.external("eps", entry={"name": "eps", "description": "d", "source": {
+            "repo": "o/r", "path": "p", "ref": "main", "other": 1}})
+        self.assert_error(r"^registry/eps\.json: source .*exactly")
+
     def test_registry_file_stem(self):
         self.repo.external("beta", filename="other")
         self.assert_error(r"^registry/other\.json: name 'beta' .*file name")
