@@ -170,6 +170,19 @@ class ClusterScriptsTest(Sandbox):
         self.assertEqual(p.returncode, 1)
         self.assertIn("ssh failed (rc=255)", p.stdout)
 
+    def test_watch_jobs_retries_when_squeue_fails(self):
+        """A scheduler that is briefly unreachable must not read as an empty queue."""
+        (self.dir / "counts").write_text("rc=3\n1\n0\n")
+        p = self.run_script(SKILL / "scripts" / "watch_jobs.sh", "fit_", "cl", "~/proj", "0")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertEqual(len(self.logged()), 4)  # failed poll, two polls, one log read
+
+    def test_watch_jobs_stops_after_three_squeue_failures(self):
+        (self.dir / "counts").write_text("rc=3\nrc=3\nrc=3\n0\n")
+        p = self.run_script(SKILL / "scripts" / "watch_jobs.sh", "fit_", "cl", "~/proj", "0")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("squeue failed 3 times", p.stdout)
+
     def test_watch_jobs_requires_a_host_and_a_repo(self):
         """One shared copy has no sensible default for either, so both are required."""
         script = SKILL / "scripts" / "watch_jobs.sh"
