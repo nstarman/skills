@@ -1,6 +1,6 @@
 ---
 name: hybrid-compute
-description: Split a research project between a local machine and a Slurm cluster, with code and results kept in sync through a private git repo. Light work (editing, plotting, quick checks) stays local; heavy compute runs as Slurm jobs. Covers the daily loop, what goes through git versus rsync, submitting and watching jobs, fair-share priority, choosing which cluster runs each batch from live fair share and idle hardware, and squashing accumulated result commits. Per-cluster profiles in `clusters/`: MIT Engaging (ORCD, orcd-login) and MIT subMIT (submit.mit.edu, the submit and tier3 partitions, /work/submit, /ceph/submit) and Stanford Sherlock (login.sherlock.stanford.edu, the gpu partition, Duo). Use when the user mentions Engaging, ORCD, subMIT, Sherlock, SRCC, GPUs on a cluster, sbatch/squeue over ssh, a cluster login node, queue priority or fair share, moving runs to a cluster, syncing results back, or a project that already has this setup (a cluster clone, a deploy key, slurm/ scripts).
+description: Split a research project between a local machine and a Slurm cluster, with code and results kept in sync through a private git repo. Light work (editing, plotting, quick checks) stays local; heavy compute runs as Slurm jobs. Covers the daily loop, what goes through git versus rsync, submitting and watching jobs, fair-share priority, choosing the cluster per batch from live fair share and idle hardware, moving queued jobs between clusters, and squashing accumulated result commits. Per-cluster profiles in `clusters/`: MIT Engaging (ORCD, orcd-login) and MIT subMIT (submit.mit.edu, the submit and tier3 partitions, /work/submit, /ceph/submit) and Stanford Sherlock (login.sherlock.stanford.edu, the gpu partition, Duo). Use when the user mentions Engaging, ORCD, subMIT, Sherlock, SRCC, GPUs on a cluster, sbatch/squeue over ssh, a cluster login node, queue priority or fair share, moving runs to a cluster, syncing results back, or a project that already has this setup (a cluster clone, a deploy key, slurm/ scripts).
 ---
 
 # Local ↔ cluster hybrid compute, synced through a private git repo
@@ -298,6 +298,58 @@ the code to the target first (the daily loop's verify step). Each cluster's clon
 Tell the user which cluster you chose and why, in one line with the numbers (e.g. "Sherlock: account
 LevelFS 0.9, 33 GPUs idle; Engaging user LevelFS 0.03, about 5 weeks to recover").
 
+### Moving a queued job to another cluster
+
+Run the choice again for jobs that are still pending, not only for new batches. At each status check,
+a job that has waited much longer than it will run is a candidate to move.
+
+**When to move.** For each cluster, add the expected start (`squeue --start -j <id>` where the job
+waits, `sbatch --test-only` on the target), the run time there (from a pilot: the hardware differs)
+and the transfer time. Move when the target clearly finishes first. "N/A" as a start estimate after a
+day of waiting is a strong hint. Leave a running job alone unless it checkpoints and the checkpoint
+moves with it: a job that has started is usually closer to done than any queue elsewhere.
+
+**What moves, and how.** Three things, each checked on arrival:
+
+1. **The code the job would have run.** Update the target's copy to the same commit (the daily loop's
+   pull, or a copy of that one commit) and confirm the commit hash there before submitting.
+2. **Its inputs, by rsync, from the copy the job would have read.** Never regenerate them on the
+   target. A generator that isn't bit-reproducible across machines (a chaotic simulation, another CPU
+   instruction set, another library build) makes a different realisation, and results from the two
+   clusters then differ for no physical reason. In one project, mocks regenerated per run directory
+   shifted a likelihood comparison by more than 100 nats before anyone noticed. Compare checksums of every
+   moved file on both ends, by file name (a glob on the target can match extra files). Better still,
+   keep small inputs in one canonical place (committed, or one master copy) so every cluster gets the
+   same bytes.
+3. **Checkpoints**, for a job that has already run part way. Check that the run's settings (its output
+   tag) are the same, so the job resumes instead of restarting.
+
+Clusters usually can't reach each other over ssh, and a cluster with a second-factor gate forbids
+relays, so copy through the local machine, one directory at a time. Big data goes through the
+target's data transfer node if its profile names one. `-R` with a `/./` in the source path keeps the
+path below that point, so files land at the same place relative to the run directory:
+
+```bash
+rsync -aR -e "ssh -o BatchMode=yes" "<src-alias>:<run-dir>/./<path>" <local-tmp>/
+rsync -aR -e "ssh -o BatchMode=yes" <local-tmp>/./<path> <dst-alias>:<run-dir>/
+```
+
+**Make job scripts portable before you need to move them.**
+
+- Site paths (interpreter, environment, compile cache, scratch) become overridable environment
+  variables with the home cluster's value as the default: `PY=${PY:-<default>}`.
+- Put partition, GPU and constraint flags on the `sbatch` command line rather than in `#SBATCH` lines,
+  or override them there. Some flags are refused on some sites (Sherlock rejects `-x`).
+- Quote a remote command in single quotes, so `$HOME` and `$SCRATCH` expand on the cluster. In one
+  move, a double-quoted `$HOME` expanded to the local home directory, and the job ran without its
+  compile cache.
+- `sbatch` keeps a copy of the job script from submission time. Updating the code doesn't change
+  a queued job's script; cancel and resubmit for that.
+
+**Then:** submit on the target and read the first log lines (configuration, commit, GPU). Cancel the
+twin on the old cluster (step 5), write the new job ID and cluster in the notes file, and fetch the
+results from where the job actually ran.
+
 ## Monitoring
 
 Use `scripts/watch_jobs.sh '<name-regex>' <alias> <cluster-repo> <seconds>` (or the same loop inline)
@@ -308,6 +360,9 @@ as a background task:
   "all done".
 - **Treat an ssh failure as a failure, not as "0 jobs left".** A dropped connection otherwise ends the
   watch early.
+  The same goes for squeue itself: when the scheduler is briefly unreachable ("Unable to contact
+  slurm controller") ssh succeeds and squeue prints nothing. `watch_jobs.sh` retries that and stops
+  after three misses in a row.
 - **A long watch can outlive the local SSH agent.** If 1Password auto-locks, each new connection is
   refused and the watcher stops, though the jobs keep running. Tell the user before an overnight
   watch, so they can lengthen the auto-lock or plan to check in by hand.
