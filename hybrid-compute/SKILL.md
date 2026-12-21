@@ -1,6 +1,6 @@
 ---
 name: hybrid-compute
-description: Split a research project between a local machine and a Slurm cluster, with code and results kept in sync through a private git repo. Light work (editing, plotting, quick checks) stays local; heavy compute runs as Slurm jobs. Covers the daily loop, what goes through git versus rsync, submitting and watching jobs, fair-share priority, choosing which cluster runs each batch from live fair share and idle hardware, and squashing accumulated result commits. Per-cluster profiles in `clusters/`: MIT Engaging (ORCD, orcd-login) and MIT subMIT (submit.mit.edu, the submit and tier3 partitions, /work/submit, /ceph/submit) and Stanford Sherlock (login.sherlock.stanford.edu, the gpu partition, Duo). Use when the user mentions Engaging, ORCD, subMIT, Sherlock, SRCC, GPUs on a cluster, sbatch/squeue over ssh, a cluster login node, queue priority or fair share, moving runs to a cluster, syncing results back, or a project that already has this setup (a cluster clone, a deploy key, slurm/ scripts).
+description: Split a research project between a local machine and a Slurm cluster, with code and results kept in sync through a private git repo. Light work (editing, plotting, quick checks) stays local; heavy compute runs as Slurm jobs. Covers the daily loop, git versus rsync, submitting and watching jobs, fair-share priority, choosing which cluster runs each batch, and squashing result commits. Per-cluster profiles in `clusters/`: MIT Engaging (ORCD, orcd-login), MIT subMIT (submit.mit.edu, /work/submit), Stanford Sherlock (login.sherlock.stanford.edu, Duo) and IAIFI Cannon (Harvard FASRC, login.rc.fas.harvard.edu, iaifi_lab, iaifi_gpu, OpenAuth). Use when the user mentions Engaging, ORCD, subMIT, Sherlock, SRCC, IAIFI compute, Cannon, FASRC, GPUs on a cluster, sbatch/squeue over ssh, a login node, queue priority or fair share, moving runs to a cluster, syncing results back, or a project that already has this setup (a cluster clone, a deploy key, slurm/ scripts).
 ---
 
 # Local ↔ cluster hybrid compute, synced through a private git repo
@@ -13,6 +13,7 @@ how to connect, where storage lives, which partitions exist and what breaks ther
 | MIT Engaging (ORCD) | `clusters/engaging.md` |
 | MIT subMIT | `clusters/submit.md` |
 | Stanford Sherlock (GPUs) | `clusters/sherlock.md` |
+| IAIFI Cannon (Harvard FASRC, the IAIFI lab account) | `clusters/iaifi-cannon.md` |
 
 No profile for the cluster yet? Work from the nearest one, and write a new profile as you go: the
 four headings are Connecting, Storage, Partitions and caps, Site-specific breakage. That file is the
